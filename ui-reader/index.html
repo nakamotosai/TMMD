@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark" data-palette="obsidian" data-glass="on">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#1d2021" />
-  <meta name="description" content="TMMD · 透明 Markdown 阅读器，轻量本地优先" />
+  <meta name="theme-color" content="#0a0a0c" />
+  <meta name="description" content="TMMD · 纯黑亚克力透明 Markdown 阅读器" />
   <title>TMMD</title>
   <link rel="icon" type="image/png" href="icons/favicon.png" />
   <link rel="stylesheet" href="vendor/katex.min.css" />
@@ -15,390 +15,493 @@
   <script src="vendor/highlight.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>
-<body data-theme="dark">
-  <!-- SVG icon sprite（统一线性图标 · 跟随 color） -->
+<body data-theme="dark" data-palette="obsidian" data-glass="on" data-side-mode="expanded">
+  <!-- 单色线性图标精灵（经典 8 齿齿轮 #i-settings 用于全部设置入口） -->
   <svg width="0" height="0" style="position:absolute" aria-hidden="true">
     <defs>
-      <symbol id="i-side" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="9" y1="3" x2="9" y2="21" stroke="currentColor" stroke-width="1.8"/></symbol>
-      <symbol id="i-side-off" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><line x1="9" y1="3" x2="9" y2="21" stroke="currentColor" stroke-width="1.8" stroke-dasharray="2 2"/><line x1="14" y1="12" x2="18" y2="12" stroke="currentColor" stroke-width="1.8"/></symbol>
-      <symbol id="i-tree" viewBox="0 0 24 24"><path d="M3 6h6l2 2h10v11H3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7 11h4M7 14h4M7 17h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
-      <symbol id="i-list" viewBox="0 0 24 24"><line x1="8" y1="6" x2="20" y2="6" stroke="currentColor" stroke-width="1.7"/><line x1="8" y1="12" x2="20" y2="12" stroke="currentColor" stroke-width="1.7"/><line x1="8" y1="18" x2="20" y2="18" stroke="currentColor" stroke-width="1.7"/><circle cx="5" cy="6" r="1" fill="currentColor"/><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="5" cy="18" r="1" fill="currentColor"/></symbol>
-      <symbol id="i-view" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="3" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="3" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="14" y="14" width="7" height="7" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
-      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/></symbol>
-      <symbol id="i-caret" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
-      <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 3v4h4M9 12h6M9 16h6M9 8h2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
-      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 8L4 13l5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 13h11a5 5 0 015 5v1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-      <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 8l5 5-5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 13H9a5 5 0 00-5 5v1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
-      <symbol id="i-edit" viewBox="0 0 24 24"><path d="M16 4l4 4-10 10H6v-4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 6l4 4" stroke="currentColor" stroke-width="1.6"/></symbol>
-      <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 3v5h7V3M8 21v-7h8v7" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linejoin="round"/></symbol>
-      <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.7 6.3.9-4.5 4.4 1 6.3L12 17.8 6.5 20.3l1-6.3L3 9.6l6.3-.9z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
-      <symbol id="i-star-fill" viewBox="0 0 24 24"><path d="M12 3l2.7 5.7 6.3.9-4.5 4.4 1 6.3L12 17.8 6.5 20.3l1-6.3L3 9.6l6.3-.9z" fill="currentColor"/></symbol>
-      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.5 5.7L20 14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 4v6h-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-      <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.7"/><g stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/><line x1="5" y1="5" x2="7" y2="7"/><line x1="17" y1="17" x2="19" y2="19"/><line x1="5" y1="19" x2="7" y2="17"/><line x1="17" y1="7" x2="19" y2="5"/></g></symbol>
-      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14a8 8 0 11-9-11 7 7 0 009 11z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
-      <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h14M20 17h0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
-      <symbol id="i-min" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12" stroke="currentColor" stroke-width="1.6"/></symbol>
-      <symbol id="i-max" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
-      <symbol id="i-restore" viewBox="0 0 24 24"><rect x="5" y="7" width="14" height="13" rx="1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 7V5h11v13" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
-      <symbol id="i-close" viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18" stroke="currentColor" stroke-width="1.7"/><line x1="18" y1="6" x2="6" y2="18" stroke="currentColor" stroke-width="1.7"/></symbol>
-      <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-      <symbol id="i-map" viewBox="0 0 24 24"><path d="M6 3v18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/><circle cx="6" cy="5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6" cy="12" r="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6" cy="19" r="2.2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.5 5H21M9.5 12h7M9.5 19h10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
-      <symbol id="i-panel" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="4.5" y="5" width="5.5" height="14" rx="2" fill="currentColor" opacity=".4"/></symbol>
-      <symbol id="i-glass" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="4" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 10h16" stroke="currentColor" stroke-width="1.4" opacity=".7"/><circle cx="15.5" cy="16" r="2.4" fill="currentColor" opacity=".85"/></symbol>
-      <symbol id="i-find" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M15 15l5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
-      <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 6.5A2.5 2.5 0 0012.5 4H6a2 2 0 00-2 2v6.5A2.5 2.5 0 006.5 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
-      <symbol id="i-focus" viewBox="0 0 24 24"><path d="M4 9V5.5A1.5 1.5 0 015.5 4H9M15 4h3.5A1.5 1.5 0 0120 5.5V9M20 15v3.5a1.5 1.5 0 01-1.5 1.5H15M9 20H5.5A1.5 1.5 0 014 18.5V15" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor" opacity=".85"/></symbol>
-      <symbol id="i-zen" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 9h18" stroke="currentColor" stroke-width="1.4" opacity=".7"/><path d="M7.5 13.5h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M7.5 16h5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" opacity=".6"/></symbol>
-      <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 4v10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M8 10.5l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 18h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
-      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 12h16M12 4c2.4 2.2 3.6 5 3.6 8s-1.2 5.8-3.6 8c-2.4-2.2-3.6-5-3.6-8s1.2-5.8 3.6-8z" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
-      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="i-side" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20"/></symbol>
+      <symbol id="i-side-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="9" y1="4" x2="9" y2="20" stroke-dasharray="2 2.5"/></symbol>
+      <symbol id="i-tree" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+      <symbol id="i-view" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.65"/><circle cx="12" cy="12" r="1.65"/><circle cx="19" cy="12" r="1.65"/></symbol>
+      <symbol id="i-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+      <symbol id="i-chev-l" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+      <symbol id="i-chev-ll" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-folder-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1"/><path d="M3 10h17.5a1 1 0 0 1 .96 1.27l-2 7A2 2 0 0 1 17.54 19H5a2 2 0 0 1-2-2z"/></symbol>
+      <symbol id="i-file" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8L4 13l5 5"/><path d="M4 13h11a5 5 0 0 1 5 5v1"/></symbol>
+      <symbol id="i-redo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 8l5 5-5 5"/><path d="M20 13H9a5 5 0 0 0-5 5v1"/></symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+      <symbol id="i-star-fill" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></symbol>
+      <symbol id="i-settings" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+      <symbol id="i-min" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+      <symbol id="i-max" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><rect x="5" y="5" width="14" height="14" rx="1.5"/></symbol>
+      <symbol id="i-restore" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"><rect x="4" y="8" width="12" height="12" rx="1.5"/><path d="M8 8V5.5A1.5 1.5 0 0 1 9.5 4H18.5A1.5 1.5 0 0 1 20 5.5V14.5A1.5 1.5 0 0 1 18.5 16H16"/></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"/></symbol>
+      <symbol id="i-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v3M6 14v3M11 5h9M11 12h7M11 19h9"/></symbol>
+      <symbol id="i-panel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="4" width="18" height="16" rx="3"/></symbol>
+      <symbol id="i-glass" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9l3-3M8 14l7-7" opacity=".7"/></symbol>
+      <symbol id="i-find" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+      <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></symbol>
+      <symbol id="i-focus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4"/></symbol>
+      <symbol id="i-zen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></symbol>
+      <symbol id="i-export" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+      <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+      <symbol id="i-pin-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2 22 22"/><path d="M12 17v5"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h11"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8.66"/></symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 20h16"/></symbol>
     </defs>
   </svg>
 
-  <header class="topbar">
-    <button id="btnSide" class="tb-btn" title=""><svg class="ic"><use href="#i-panel"/></svg></button>
+  <!-- 极净 34px 顶栏：左上角常驻极简侧栏三态开关 + 标签页 + 右侧窗口三键（零重复 TMMD） -->
+  <header class="topbar" id="topbar" data-tauri-drag-region>
+    <button id="btnSide" class="tb-side-btn" type="button" data-i18n-title="side.cycleTip" data-i18n-aria="side.cycleTip">
+      <svg class="ic"><use href="#i-side"/></svg>
+    </button>
     <div class="tabbar" id="tabBar" hidden></div>
-    <nav class="actions" id="actions">
-      <!-- 抽屉触发组：仅图标/仅文字双模式，缩窗溢出自动进 ⋮ 更多抽屉 -->
-      <button id="tbFile" class="tb-btn" data-drawer="menuFile" data-overflow="1" title="文件" data-i18n-title="menu.file"><svg class="ic"><use href="#i-folder"/></svg><span class="tb-label" data-i18n="menu.file">文件</span><svg class="ic tb-caret"><use href="#i-caret"/></svg></button>
-      <button id="tbEdit" class="tb-btn" data-drawer="menuEdit" data-overflow="1" title="编辑" data-i18n-title="menu.edit"><svg class="ic"><use href="#i-edit"/></svg><span class="tb-label" data-i18n="menu.edit">编辑</span><svg class="ic tb-caret"><use href="#i-caret"/></svg></button>
-      <button id="tbView" class="tb-btn" data-drawer="menuView" data-overflow="1" title="视图" data-i18n-title="menu.view"><svg class="ic"><use href="#i-view"/></svg><span class="tb-label" data-i18n="menu.view">视图</span><svg class="ic tb-caret"><use href="#i-caret"/></svg></button>
-      <button id="tbDoc" class="tb-btn" data-drawer="menuDoc" data-overflow="1" title="文档" data-i18n-title="menu.doc"><svg class="ic"><use href="#i-star"/></svg><span class="tb-label" data-i18n="menu.doc">文档</span><svg class="ic tb-caret"><use href="#i-caret"/></svg></button>
-      <button id="btnTheme" class="tb-btn" data-overflow="1" title="切换深浅主题" data-i18n-title="menu.theme"><svg class="ic"><use href="#i-moon"/></svg><span class="tb-label" data-i18n="s.theme.theme">主题</span></button>
-      <button id="btnSettings" class="tb-btn" data-overflow="1" title="显示设置" data-i18n-title="menu.settings"><svg class="ic"><use href="#i-settings"/></svg><span class="tb-label" data-i18n="settings.title">设置</span><span class="upd-dot" id="updDot" hidden data-i18n-title="upd.badge"></span></button>
-      <button id="btnGlass" class="tb-btn" data-overflow="1" title="玻璃质感(材质/底色/浓度)" data-i18n-title="menu.glass"><svg class="ic"><use href="#i-glass"/></svg><span class="tb-label" data-i18n="nav.glass">玻璃</span></button>
-      <button id="tbMore" class="tb-btn" data-drawer="menuMore" title="更多功能" data-i18n-title="win.moreTip" hidden><svg class="ic"><use href="#i-more"/></svg><span class="tb-label" data-i18n="win.more">更多</span><svg class="ic tb-caret"><use href="#i-caret"/></svg></button>
+    <div class="tb-spacer" data-tauri-drag-region></div>
+    <nav class="actions" id="actions" hidden>
+      <button id="tbFile" class="tb-btn" data-drawer="menuFile" data-overflow="1"></button>
+      <button id="tbEdit" class="tb-btn" data-drawer="menuEdit" data-overflow="1"></button>
+      <button id="tbView" class="tb-btn" data-drawer="menuView" data-overflow="1"></button>
+      <button id="tbDoc" class="tb-btn" data-drawer="menuDoc" data-overflow="1"></button>
+      <button id="btnGlass" class="tb-btn" data-overflow="1"></button>
+      <button id="tbMore" class="tb-btn" data-drawer="menuMore" hidden></button>
     </nav>
-    <span class="brand" id="brandName">TMMD</span>
-    <nav class="win-ctrl">
-      <button id="btnMin" title="最小化" data-i18n-title="win.min" aria-label="最小化" data-i18n-aria="win.min" class="win-btn"><svg class="ic"><use href="#i-min"/></svg></button>
-      <button id="btnMax" title="最大化/还原" data-i18n-title="win.max" aria-label="最大化/还原" data-i18n-aria="win.max" class="win-btn"><svg class="ic"><use href="#i-max"/></svg></button>
-      <button id="btnClose" title="关闭" data-i18n-title="win.close" aria-label="关闭" data-i18n-aria="win.close" class="win-btn win-close"><svg class="ic"><use href="#i-close"/></svg></button>
-    </nav>
+    <div class="win-ctrl">
+      <button id="btnMin" class="win-btn" data-i18n-title="win.min" data-i18n-aria="win.min"><svg class="ic"><use href="#i-min"/></svg></button>
+      <button id="btnMax" class="win-btn" data-i18n-title="win.max" data-i18n-aria="win.max"><svg class="ic"><use href="#i-max"/></svg></button>
+      <button id="btnClose" class="win-btn win-close" data-i18n-title="win.close" data-i18n-aria="win.close"><svg class="ic"><use href="#i-close"/></svg></button>
+    </div>
   </header>
 
-  <!-- 下拉抽屉（文件/编辑/视图/文档/更多） -->
+  <!-- 文档位置与统计黑晶轻浮卡 -->
+  <div id="docInfoPop" class="drawer doc-info-pop" hidden>
+    <div class="dip-head">
+      <span class="dip-name" id="dipName"></span>
+      <span class="dip-stats" id="dipStats"></span>
+    </div>
+    <div class="dip-path" id="dipPath"></div>
+    <div class="dip-actions">
+      <button class="dip-btn primary" id="dipReveal" type="button"><svg class="ic"><use href="#i-folder-open"/></svg><span data-i18n="docbar.reveal"></span></button>
+      <button class="dip-btn" id="dipCopy" type="button"><svg class="ic"><use href="#i-copy"/></svg><span data-i18n="docbar.copy"></span></button>
+      <button class="dip-btn" id="dipLoadDir" type="button" hidden><svg class="ic"><use href="#i-folder"/></svg><span data-i18n="docbar.loadDir"></span></button>
+    </div>
+  </div>
+
+  <!-- 悬浮岛「⋯」综合菜单与全部抽屉 -->
   <div id="menuFile" class="drawer" hidden>
-    <button id="btnOpenFolder" class="menu-item"><svg class="ic"><use href="#i-folder"/></svg><span data-i18n="file.openFolder">打开文件夹</span></button>
-    <button id="btnOpenFile" class="menu-item"><svg class="ic"><use href="#i-file"/></svg><span data-i18n="file.openFile">打开文件</span></button>
-    <button id="btnNewDoc" class="menu-item"><svg class="ic"><use href="#i-file"/></svg><span data-i18n="file.new">新建文档</span><kbd>Ctrl+N</kbd></button>
+    <button id="btnOpenFolder" class="menu-item"><svg class="ic"><use href="#i-folder"/></svg><span data-i18n="file.openFolder"></span><kbd>Ctrl+Shift+O</kbd></button>
+    <button id="btnOpenFile" class="menu-item"><svg class="ic"><use href="#i-file"/></svg><span data-i18n="file.openFile"></span><kbd>Ctrl+O</kbd></button>
+    <button id="btnNewDoc" class="menu-item"><svg class="ic"><use href="#i-file"/></svg><span data-i18n="file.new"></span><kbd>Ctrl+N</kbd></button>
     <div class="drawer-sep"></div>
-    <button id="btnSaveAs" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="menu.saveAs">另存为…</span><kbd>Ctrl+Shift+S</kbd></button>
-    <button id="btnRenameDoc" class="menu-item" disabled><svg class="ic"><use href="#i-edit"/></svg><span data-i18n="menu.rename">重命名…</span><kbd>F2</kbd></button>
-    <button id="btnDeleteDoc" class="menu-item" disabled><svg class="ic"><use href="#i-close"/></svg><span data-i18n="file.delete">删除</span><kbd>Delete</kbd></button>
+    <button id="btnMenuRevealFolder" class="menu-item" disabled><svg class="ic"><use href="#i-folder-open"/></svg><span data-i18n="file.revealFolder"></span><kbd>Ctrl+Shift+R</kbd></button>
+    <button id="btnMenuCopyPath" class="menu-item" disabled><svg class="ic"><use href="#i-copy"/></svg><span data-i18n="file.copyPath"></span></button>
+    <button id="btnMenuLoadParent" class="menu-item" disabled><svg class="ic"><use href="#i-folder"/></svg><span data-i18n="file.loadParent"></span></button>
     <div class="drawer-sep"></div>
-    <button id="btnExportHtml" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="file.exportHtml">导出 HTML</span></button>
-    <button id="btnExportPdf" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="file.exportPdf">导出 PDF</span></button>
-    <button id="btnPrint" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="file.print">打印 / 存 PDF</span></button>
+    <button id="btnSaveAs" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="menu.saveAs"></span><kbd>Ctrl+Shift+S</kbd></button>
+    <button id="btnRenameDoc" class="menu-item" disabled><svg class="ic"><use href="#i-edit"/></svg><span data-i18n="menu.rename"></span><kbd>F2</kbd></button>
+    <button id="btnDeleteDoc" class="menu-item danger" disabled><svg class="ic"><use href="#i-close"/></svg><span data-i18n="file.delete"></span><kbd>Delete</kbd></button>
+    <div class="drawer-sep"></div>
+    <button id="btnExportHtml" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="file.exportHtml"></span></button>
+    <button id="btnExportPdf" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="file.exportPdf"></span></button>
+    <button id="btnPrint" class="menu-item" disabled><svg class="ic"><use href="#i-export"/></svg><span data-i18n="file.print"></span></button>
+    <div class="drawer-sep"></div>
+    <button id="btnFocus" class="menu-item"><svg class="ic"><use href="#i-focus"/></svg><span data-i18n="view.focus"></span><kbd>Ctrl+Shift+F</kbd></button>
+    <button id="btnZen" class="menu-item"><svg class="ic"><use href="#i-zen"/></svg><span data-i18n="view.zen"></span><kbd>F11</kbd></button>
   </div>
   <div id="menuEdit" class="drawer" hidden>
-    <button id="btnUndo" class="menu-item" disabled><svg class="ic"><use href="#i-undo"/></svg><span data-i18n="edit.undo">撤销</span><kbd>Ctrl+Z</kbd></button>
-    <button id="btnRedo" class="menu-item" disabled><svg class="ic"><use href="#i-redo"/></svg><span data-i18n="edit.redo">恢复</span><kbd>Ctrl+Y</kbd></button>
+    <button id="btnUndo" class="menu-item" disabled><svg class="ic"><use href="#i-undo"/></svg><span data-i18n="edit.undo"></span><kbd>Ctrl+Z</kbd></button>
+    <button id="btnRedo" class="menu-item" disabled><svg class="ic"><use href="#i-redo"/></svg><span data-i18n="edit.redo"></span><kbd>Ctrl+Y</kbd></button>
     <div class="drawer-sep"></div>
-    <button id="btnEdit" class="menu-item" disabled><svg class="ic"><use href="#i-edit"/></svg><span data-i18n="edit.edit">编辑文档</span></button>
-    <button id="btnRefresh" class="menu-item" disabled><svg class="ic"><use href="#i-refresh"/></svg><span data-i18n="edit.refresh">从磁盘刷新</span></button>
+    <button id="btnEdit" class="menu-item" disabled><svg class="ic"><use href="#i-edit"/></svg><span data-i18n="edit.edit"></span></button>
+    <button id="btnRefresh" class="menu-item" disabled><svg class="ic"><use href="#i-refresh"/></svg><span data-i18n="edit.refresh"></span></button>
   </div>
   <div id="menuView" class="drawer" hidden>
-    <button id="btnTree" class="menu-item"><svg class="ic"><use href="#i-tree"/></svg><span data-i18n="view.tree">文件树</span></button>
-    <button id="btnToc" class="menu-item"><svg class="ic"><use href="#i-list"/></svg><span data-i18n="view.toc">目录大纲</span></button>
-    <button id="btnMap" class="menu-item"><svg class="ic"><use href="#i-map"/></svg><span data-i18n="view.map">导读地图</span></button>
-    <button id="btnFindLib" class="menu-item"><svg class="ic"><use href="#i-find"/></svg><span data-i18n="view.search">全文搜索</span></button>
+    <button id="btnTree" class="menu-item"><svg class="ic"><use href="#i-tree"/></svg><span data-i18n="view.tree"></span></button>
+    <button id="btnToc" class="menu-item"><svg class="ic"><use href="#i-list"/></svg><span data-i18n="view.toc"></span></button>
+    <button id="btnMap" class="menu-item"><svg class="ic"><use href="#i-map"/></svg><span data-i18n="view.map"></span></button>
+    <button id="btnFindLib" class="menu-item"><svg class="ic"><use href="#i-find"/></svg><span data-i18n="view.search"></span></button>
     <div class="drawer-sep"></div>
-    <button id="btnFindDoc" class="menu-item"><svg class="ic"><use href="#i-find"/></svg><span data-i18n="view.find">文内查找</span><kbd>Ctrl+F</kbd></button>
-    <button id="btnFocus" class="menu-item"><svg class="ic"><use href="#i-focus"/></svg><span data-i18n="view.focus">专注模式</span><kbd>Ctrl+Shift+F</kbd></button>
-    <button id="btnZen" class="menu-item"><svg class="ic"><use href="#i-zen"/></svg><span data-i18n="view.zen">无干扰模式</span><kbd>F11</kbd></button>
-    <div class="drawer-sep"></div>
-    <button id="btnSideToggle" class="menu-item"><svg class="ic"><use href="#i-side"/></svg><span data-i18n="view.hideSide">隐藏侧栏</span></button>
-    <button id="btnCompact" class="menu-item"><svg class="ic"><use href="#i-list"/></svg><span data-i18n="view.compact">精简模式</span></button>
+    <button id="btnFindDoc" class="menu-item"><svg class="ic"><use href="#i-find"/></svg><span data-i18n="view.find"></span><kbd>Ctrl+F</kbd></button>
+    <button id="btnSideToggle" class="menu-item"><svg class="ic"><use href="#i-side"/></svg><span data-i18n="view.hideSide"></span></button>
+    <button id="btnCompact" class="menu-item"><svg class="ic"><use href="#i-list"/></svg><span data-i18n="view.compact"></span></button>
   </div>
   <div id="menuDoc" class="drawer" hidden>
-    <button id="btnFavDoc" class="menu-item" disabled><svg class="ic"><use href="#i-star"/></svg><span data-i18n="doc.fav">收藏本文</span></button>
+    <button id="btnFavDoc" class="menu-item" disabled><svg class="ic"><use href="#i-star"/></svg><span data-i18n="doc.fav"></span></button>
     <div class="drawer-sep"></div>
-    <div class="drawer-title" data-i18n="doc.recent">最近打开</div>
+    <div class="drawer-title" data-i18n="doc.recent"></div>
     <div id="docRecent" class="drawer-list"></div>
-    <div class="drawer-title" data-i18n="doc.favs">收藏</div>
+    <div class="drawer-title" data-i18n="doc.favs"></div>
     <div id="docFavs" class="drawer-list"></div>
   </div>
-  <div id="menuMore" class="drawer" hidden>
-    <div id="docMore" class="drawer-list"></div>
-  </div>
-  <!-- R12c(e)：右键菜单（单例，JS 动态填项；样式复用抽屉浮层语义） -->
+  <div id="menuMore" class="drawer" hidden><div id="docMore" class="drawer-list"></div></div>
   <div id="ctxMenu" class="drawer ctxmenu" hidden></div>
 
-  <!-- 设置面板：整阅读区页面（单例路由 showPanel 控制，与玻璃互斥；左侧 208px 分类导航，右侧 74px 搜索头 + 独立滚动正文） -->
+  <!-- 99 分精简全效黑晶设置浮卡：2 选 1 材质（纯黑实色 vs 黑晶磨砂），每一颗按钮 100% 真实立竿见影 -->
   <div id="settingsPanel" class="settings-panel settings-page" hidden>
     <div class="settings-header">
-      <span data-i18n="settings.title">设置</span>
-      <button id="btnSettingsClose" class="settings-close" aria-label="关闭设置" data-i18n-aria="s.set.close">✕</button>
+      <div class="sh-title">
+        <svg class="ic sh-gear"><use href="#i-settings"/></svg>
+        <span data-i18n="settings.title"></span>
+      </div>
+      <div class="setpage-search">
+        <svg class="ic sp-search-ic"><use href="#i-find"/></svg>
+        <input type="text" id="setSearch" class="set-text" data-i18n-ph="s.set.searchPh" autocomplete="off" />
+        <button type="button" id="btnSetSearchClear" class="sp-clr" hidden data-i18n-aria="ui.clear">×</button>
+      </div>
+      <button id="btnSettingsClose" class="settings-close" data-i18n-aria="s.set.close"><svg class="ic"><use href="#i-close"/></svg></button>
     </div>
-    <div class="setpage">
-      <!-- 左侧分类导航（固定 208px） -->
-      <nav class="setpage-nav" id="setNav" aria-label="设置分类" data-i18n-aria="s.set.navAria">
-        <button type="button" class="setpage-nav-item active" data-target="sec-read" data-i18n="nav.read">阅读</button>
-        <button type="button" class="setpage-nav-item" data-target="sec-enhance" data-i18n="nav.enhance">阅读增强</button>
-        <button type="button" class="setpage-nav-item" data-target="sec-theme" data-i18n="nav.theme">主题外观</button>
-        <button type="button" class="setpage-nav-item" data-target="sec-glass" data-i18n="nav.glass">玻璃</button>
-        <button type="button" class="setpage-nav-item" data-target="sec-file" data-i18n="nav.file">文件与导出</button>
-        <button type="button" class="setpage-nav-item" data-target="sec-keys" data-i18n="nav.keys">快捷键</button>
-        <button type="button" class="setpage-nav-item" data-target="sec-about" data-i18n="nav.about">关于</button>
-      </nav>
-      <div class="setpage-main">
-        <!-- 右侧固定 74px 搜索头 -->
-        <div class="setpage-search">
-          <input type="text" id="setSearch" class="set-text" placeholder="搜索设置(中文/拼音/英文,如:字号/font/主题/theme/玻璃/glass)" data-i18n-ph="s.set.searchPh" autocomplete="off" />
-          <button type="button" id="btnSetSearchClear" class="theme-btn" hidden data-i18n="ui.clear">清除</button>
-        </div>
-        <!-- 右侧独立滚动正文 -->
-        <div class="setpage-scroll" id="setScroll">
-          <div class="set-section" id="sec-read">
-            <div class="set-section-title" data-i18n="nav.read"><svg class="ic"><use href="#i-list"/></svg>阅读</div>
-            <div class="set-row" data-search-ascii="font size title body code read demo preset" data-search-zh="字号 标题 正文 代码 阅读 演示 预设">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.read.preset">字号预设</div><div class="set-row-desc" id="valFontPreset"></div></div>
-              <div class="set-row-ctl"><button id="setFontRead" class="theme-btn active" data-i18n="nav.read">阅读</button><button id="setFontCode" class="theme-btn" data-i18n="s.read.presetCode">代码</button><button id="setFontDemo" class="theme-btn" data-i18n="s.read.presetDemo">演示</button></div>
+
+    <nav class="setpage-nav" id="setNav" data-i18n-aria="s.set.navAria">
+      <button type="button" class="setpage-nav-item active" data-target="sec-glass" data-i18n="nav.glassAppear"></button>
+      <button type="button" class="setpage-nav-item" data-target="sec-read" data-i18n="nav.read"></button>
+      <button type="button" class="setpage-nav-item" data-target="sec-enhance" data-i18n="nav.enhance"></button>
+      <button type="button" class="setpage-nav-item" data-target="sec-file" data-i18n="nav.file"></button>
+      <button type="button" class="setpage-nav-item" data-target="sec-keys" data-i18n="nav.keys"></button>
+      <button type="button" class="setpage-nav-item" data-target="sec-about" data-i18n="nav.about"></button>
+    </nav>
+
+    <div class="setpage-scroll" id="setScroll">
+      <!-- 1. 玻璃与外观：简洁 2 选 1（纯黑实色 / 黑晶磨砂）+ 全实时滑块 -->
+      <div class="set-section" id="sec-glass">
+        <div class="set-card">
+          <div class="set-row set-row-stack" data-search-ascii="glass material solid black acrylic frosted" data-search-zh="材质 纯黑 实色 磨砂 透明 亚克力 玻璃">
+            <div class="set-slider-head">
+              <span class="set-row-title" data-i18n="glass.material"></span>
+              <span class="pill-badge" id="glassSysState"></span>
+              <span id="glassSysStateSet" hidden></span>
             </div>
-            <div class="set-row" data-search-ascii="font sans mono sans-serif" data-search-zh="正文字体 无衬线 等宽 中文">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.read.font">正文字体</div><div class="set-row-desc" data-i18n="s.read.fontDesc">中文长文建议无衬线;等宽更"工程感"</div></div>
-              <div class="set-row-ctl"><button id="setBodySans" class="theme-btn active" data-i18n="s.read.bodySans">无衬线</button><button id="setBodyMono" class="theme-btn" data-i18n="s.read.bodyMono">等宽</button></div>
+            <!-- 2 张超大直观视觉卡：纯黑实色 vs 黑晶磨砂 -->
+            <div class="mat-card-grid mat-card-2" id="matCardGrid">
+              <button type="button" class="mat-card" data-mat="solid">
+                <i class="mat-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></i>
+                <div class="mat-thumb mat-thumb-solid"><span></span></div>
+                <div class="mat-name" data-i18n="glass.matSolid"></div>
+                <div class="mat-sub" data-i18n="glass.matSolidSub"></div>
+              </button>
+              <button type="button" class="mat-card active" data-mat="acrylic">
+                <i class="mat-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></i>
+                <div class="mat-thumb mat-thumb-acrylic"><span></span></div>
+                <div class="mat-name" data-i18n="glass.matFrost"></div>
+                <div class="mat-sub" data-i18n="glass.matFrostSub"></div>
+              </button>
             </div>
-            <div class="set-row" data-search-ascii="line height leading" data-search-zh="行高 间距 行距">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.read.lineH">行高</div><div class="set-row-desc" data-i18n="s.read.lineHDesc">正文行距倍数(1.4–2.0)</div></div>
-              <div class="set-row-ctl"><input type="range" id="setLineH" min="1.4" max="2" step="0.05" /><span class="settings-val" id="valLineH">1.70</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="toolbar" data-search-zh="工具栏 仅图标 仅文字 模式">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.read.toolbar">工具栏</div><div class="set-row-desc" data-i18n="s.read.toolbarDesc">顶栏按钮显示模式</div></div>
-              <div class="set-row-ctl"><button id="setTbIcon" class="theme-btn active" data-i18n="s.read.tbIcon">仅图标</button><button id="setTbText" class="theme-btn" data-i18n="s.read.tbText">仅文字</button></div>
-            </div>
-            <div class="set-row" data-search-ascii="sidebar width" data-search-zh="侧栏宽度 拖拽 宽度说明">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.read.side">侧栏宽度</div><div class="set-row-desc" data-i18n="s.read.sideDesc">拖拽侧栏分隔条调整(160–480px,自动记忆)</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip" data-i18n="s.read.dragTip">拖拽调整</span></div>
-            </div>
-          </div>
-          <div class="set-section" id="sec-enhance">
-            <div class="set-section-title" data-i18n="nav.enhance"><svg class="ic"><use href="#i-focus"/></svg>阅读增强</div>
-            <div class="set-row" data-search-ascii="typewriter" data-search-zh="打字机 跟随 光标 居中 滚动">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.enh.typewriter">打字机模式</div><div class="set-row-desc" data-i18n="s.enh.typewriterDesc">编辑时让光标行稳定停在视口偏上位置(不隐藏任何内容)</div></div>
-              <div class="set-row-ctl"><button id="setTypewriterOn" class="theme-btn" data-i18n="ui.on">开</button><button id="setTypewriterOff" class="theme-btn active" data-i18n="ui.off">关</button></div>
-            </div>
-            <div class="set-row" data-search-ascii="focus" data-search-zh="专注模式 聚焦 淡出 沉浸">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="view.focus">专注模式</div><div class="set-row-desc" data-i18n="s.enh.focusDesc">鼠标所在段落以外的内容淡出(不隐藏),Ctrl+Shift+F</div></div>
-              <div class="set-row-ctl"><button id="setFocusOn" class="theme-btn" data-i18n="ui.on">开</button><button id="setFocusOff" class="theme-btn active" data-i18n="ui.off">关</button></div>
-            </div>
-            <div class="set-row" data-search-ascii="zen hide chrome" data-search-zh="无干扰 沉浸 全屏">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="view.zen">无干扰模式</div><div class="set-row-desc" data-i18n="s.enh.zenDesc">隐藏顶栏与侧栏,只留正文;Esc 或 F11 退出</div></div>
-              <div class="set-row-ctl"><button id="setZenOn" class="theme-btn" data-i18n="ui.on">开</button><button id="setZenOff" class="theme-btn active" data-i18n="ui.off">关</button></div>
-            </div>
-            <div class="set-row" data-search-ascii="code line number ln" data-search-zh="代码块 行号">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.enh.codeLn">代码块行号</div><div class="set-row-desc" data-i18n="s.enh.codeLnDesc">在代码块左侧显示行号(悬停可复制整块)</div></div>
-              <div class="set-row-ctl"><button id="setCodeLnOn" class="theme-btn active" data-i18n="ui.on">开</button><button id="setCodeLnOff" class="theme-btn" data-i18n="ui.off">关</button></div>
+            <!-- 保留隐藏钩子兼容老逻辑 -->
+            <div hidden>
+              <button id="setGlassOn" type="button"></button>
+              <button id="setGlassOff" type="button"></button>
+              <select id="setGlassMaterial"><option value="none"></option><option value="acrylic"></option></select>
             </div>
           </div>
-          <div class="set-section" id="sec-theme">
-            <div class="set-section-title" data-i18n="nav.theme"><svg class="ic"><use href="#i-moon"/></svg>主题外观</div>
-            <div class="set-row" data-search-ascii="theme dark light" data-search-zh="主题 深色 浅色">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.theme.theme">主题</div><div class="set-row-desc" data-i18n="s.theme.themeDesc">深色 / 浅色切换</div></div>
-              <div class="set-row-ctl"><button id="setThemeDark" class="theme-btn active" data-i18n="s.theme.dark">深色</button><button id="setThemeLight" class="theme-btn" data-i18n="s.theme.light">浅色</button></div>
-            </div>
-            <div class="set-row" data-search-ascii="inline code style highlight underline bare plate transparent" data-search-zh="行内代码 代码样式 灰底 背景 荧光笔 下划线 无痕 薄底 透明">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.theme.codeStyle">行内代码样式</div><div class="set-row-desc" data-i18n="s.theme.codeStyleDesc">正文里 `这类` 代码怎么画:荧光笔只染下半截、无痕只靠等宽字形 —— 都不再压灰块;引用块跟着同一档。代码块(pre)的浓底不受这里影响。改完看左边正文即可(设置面板是右侧抽屉,不挡正文)</div></div>
-              <div class="set-row-ctl cols4">
-                <button id="setCodeStyleWash" class="theme-btn active" data-i18n="s.theme.csWash">荧光笔</button>
-                <button id="setCodeStyleUnderline" class="theme-btn" data-i18n="s.theme.csUnderline">下划线</button>
-                <button id="setCodeStyleBare" class="theme-btn" data-i18n="s.theme.csBare">无痕</button>
-                <button id="setCodeStylePlate" class="theme-btn" data-i18n="s.theme.csPlate">薄底</button>
+
+          <!-- 仅在「黑晶磨砂」下激活的实时光学控制组 -->
+          <div class="frost-controls" id="frostControls">
+            <div class="set-row set-row-stack" data-search-ascii="glass concentration opacity transparency slider" data-search-zh="磨砂 浓度 透明度 通透 氛围 弱 中 强">
+              <div class="set-slider-head">
+                <span class="set-row-title" data-i18n="glass.concRow"></span>
+                <span class="val-badge" id="valConc">36%</span>
+              </div>
+              <input type="range" id="setConc" min="5" max="92" step="1" value="36" />
+              <div class="seg-pill seg-3">
+                <button id="setAtmosWeak" class="theme-btn" data-i18n="glass.atmosWeak"></button>
+                <button id="setAtmosMedium" class="theme-btn active" data-i18n="glass.atmosMedium"></button>
+                <button id="setAtmosStrong" class="theme-btn" data-i18n="glass.atmosStrong"></button>
               </div>
             </div>
-            <div class="set-row" data-search-ascii="palette color" data-search-zh="配色方案 配色">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.theme.palette">配色方案</div><div class="set-row-desc" data-i18n="s.theme.paletteDesc">跟随当前主题的可选配色</div></div>
-              <div class="set-row-ctl"><div id="paletteSwatches" class="palette-swatches"></div></div>
+
+            <div class="set-row set-row-stack" data-search-ascii="halo shadow contrast readability" data-search-zh="文字 阴影 光晕 暗晕 可读性">
+              <div class="set-slider-head">
+                <span class="set-row-title" data-i18n="s.halo.title"></span>
+                <span class="val-badge" id="valHalo">60%</span>
+                <span id="glassHaloVal" hidden>60%</span>
+              </div>
+              <input type="range" id="setHalo" min="0" max="100" step="5" value="60" />
             </div>
-            <div class="set-row" data-search-ascii="language english i18n locale" data-search-zh="语言 中文 日本語">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.theme.lang">界面语言</div><div class="set-row-desc" data-i18n="s.theme.langDesc">切换界面语言</div></div>
-              <div class="set-row-ctl lang-switch"><button id="langZh" class="theme-btn active" data-i18n="lang.zh">中文</button><button id="langEn" class="theme-btn">English</button><button id="langJa" class="theme-btn" data-i18n="lang.ja">日本語</button></div>
-            </div>
-          </div>
-          <div class="set-section" id="sec-glass">
-            <div class="set-section-title" data-i18n="nav.glass"><svg class="ic"><use href="#i-glass"/></svg>玻璃</div>
-            <div class="set-row" data-search-ascii="glass mica" data-search-zh="玻璃 质感 透明 面板 材质 亚克力">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="glass.title">玻璃质感</div><div class="set-row-desc" data-i18n="s.glass.desc">点工具栏「玻璃」按钮微调材质与整窗底色</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip" data-i18n="s.glass.openPanel">见玻璃面板</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="contrast opacity" data-search-zh="可读性 保底 对比度 文字透明度 下限">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.glass.floor">可读性保底</div><div class="set-row-desc" data-i18n="s.glass.floorDesc">文字整体透明度下限 70%;代码块/图片/卡片始终不透明(白字直压模糊底实测仅 3.95:1)</div></div>
-              <div class="set-row-ctl"><span class="settings-val" id="glassFloorVal">70%</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="halo shadow" data-search-zh="文字 阴影 光晕 可读性 对比">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.halo.title">文字阴影</div><div class="set-row-desc" data-i18n="s.halo.desc">给文字一圈局部对比,亮背景也读得清;拖动条在玻璃面板</div></div>
-              <div class="set-row-ctl"><span class="settings-val" id="glassHaloVal">55%</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="transparency high contrast" data-search-zh="系统 透明效果 高对比 回落">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.glass.sys">系统回落</div><div class="set-row-desc" data-i18n="s.glass.sysDesc">关闭"透明效果"或高对比模式时自动退为实色</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-wide" id="glassSysStateSet"></span></div>
+
+            <div class="set-row" data-search-ascii="tint color background" data-search-zh="底色 取色 整窗">
+              <div class="set-row-title" data-i18n="glass.tint"></div>
+              <div class="set-row-ctl tint-inline">
+                <input type="color" id="setGlassTint" class="set-color" value="#0a0a0c" />
+                <span class="val-badge" id="valGlassTint">#0a0a0c</span>
+                <button id="btnTintReset" class="mini-btn" data-i18n="glass.resetTint"></button>
+              </div>
             </div>
           </div>
-          <div class="set-section" id="sec-file">
-            <div class="set-section-title" data-i18n="nav.file"><svg class="ic"><use href="#i-export"/></svg>文件与导出</div>
-            <div class="set-row" data-search-ascii="md file assoc default" data-search-zh="默认打开 默认应用">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.file.assoc">MD 默认打开</div><div class="set-row-desc" data-i18n="s.file.assocDesc">跳转系统默认应用页设为 TMMD</div></div>
-              <div class="set-row-ctl"><button id="btnFileAssoc" class="theme-btn" data-i18n="s.file.assocSet">设为默认打开...</button></div>
-            </div>
-            <div class="set-row" data-search-ascii="current default progid" data-search-zh="当前默认 状态">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.file.current">当前默认</div><div class="set-row-desc" data-i18n="s.file.currentDesc">系统当前 .md 默认程序</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-wide" id="fileAssocStatus"></span></div>
-            </div>
-            <div class="set-row" data-search-ascii="restore tabs session startup reopen history recent clean" data-search-zh="启动 还原 标签页 上次 历史 最近 干净">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.file.restoreTabs">启动时还原来开的标签页</div><div class="set-row-desc" data-i18n="s.file.restoreTabsDesc">关 = 每次打开都是干净的空阅读区,之前看过的文件只在左栏「最近打开」里列出(默认);开 = 把上次那排标签原样摆回来</div></div>
-              <div class="set-row-ctl"><button id="setRestoreOn" class="theme-btn" data-i18n="ui.on">开</button><button id="setRestoreOff" class="theme-btn active" data-i18n="ui.off">关</button></div>
-            </div>
-            <div class="set-row" data-search-ascii="html export pdf" data-search-zh="导出 分享 打印">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.file.export">导出 / 打印</div><div class="set-row-desc" data-i18n="s.file.exportDesc">导出为独立 HTML,再交给浏览器打印成 PDF</div></div>
-              <div class="set-row-ctl"><button id="setExportHtml" class="theme-btn" data-i18n="file.exportHtml">导出 HTML</button><button id="setPrintDoc" class="theme-btn" data-i18n="s.file.printBtn">打印</button></div>
+        </div>
+
+        <div class="set-card">
+          <div class="set-row" data-search-ascii="theme dark light" data-search-zh="主题 深色 浅色">
+            <div class="set-row-title" data-i18n="s.theme.theme"></div>
+            <div class="set-row-ctl seg-pill">
+              <button id="setThemeDark" class="theme-btn active" data-i18n="s.theme.dark"></button>
+              <button id="setThemeLight" class="theme-btn" data-i18n="s.theme.light"></button>
             </div>
           </div>
-          <div class="set-section" id="sec-keys">
-            <div class="set-section-title" data-i18n="nav.keys"><svg class="ic"><use href="#i-view"/></svg>快捷键</div>
-            <div class="set-row" data-search-ascii="ctrl f find search" data-search-zh="查找 文内">
-              <div class="set-row-info"><div class="set-row-title">Ctrl+F</div><div class="set-row-desc" data-i18n="s.keys.find">文内查找(Enter 下一个 / Shift+Enter 上一个)</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip">Ctrl+F</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="ctrl shift f focus" data-search-zh="专注">
-              <div class="set-row-info"><div class="set-row-title">Ctrl+Shift+F</div><div class="set-row-desc" data-i18n="s.keys.focus">专注模式开关</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip">Ctrl+Shift+F</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="f11 zen" data-search-zh="无干扰 沉浸">
-              <div class="set-row-info"><div class="set-row-title">F11</div><div class="set-row-desc" data-i18n="s.keys.zen">无干扰模式开关</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip">F11</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="esc escape shortcut key" data-search-zh="关闭 关闭面板 快捷键">
-              <div class="set-row-info"><div class="set-row-title">Esc</div><div class="set-row-desc" data-i18n="s.keys.esc">关闭查找 / 设置 / 玻璃 / 下拉抽屉 / 退出无干扰</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip">Esc</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="ctrl w tab close" data-search-zh="关闭标签">
-              <div class="set-row-info"><div class="set-row-title">Ctrl+W</div><div class="set-row-desc" data-i18n="s.keys.closeTab">关闭当前标签页</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip">Ctrl+W</span></div>
-            </div>
-            <div class="set-row" data-search-ascii="ctrl tab switch" data-search-zh="切换标签">
-              <div class="set-row-info"><div class="set-row-title">Ctrl+Tab</div><div class="set-row-desc" data-i18n="s.keys.switchTab">轮切标签页(Shift 反向)</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-tip">Ctrl+Tab</span></div>
+          <div class="set-row set-row-stack" data-search-ascii="palette color obsidian charcoal" data-search-zh="配色 纯黑 亚克力">
+            <div class="set-row-title" data-i18n="s.theme.palette"></div>
+            <div id="paletteSwatches" class="palette-swatches"></div>
+          </div>
+          <div class="set-row set-row-stack" data-search-ascii="inline code style highlight underline bare plate" data-search-zh="行内代码 样式 荧光笔 下划线 无痕 薄底">
+            <div class="set-row-title" data-i18n="s.theme.codeStyle"></div>
+            <div class="set-row-ctl seg-pill seg-4">
+              <button id="setCodeStyleWash" class="theme-btn active" data-i18n="s.theme.csWash"></button>
+              <button id="setCodeStyleUnderline" class="theme-btn" data-i18n="s.theme.csUnderline"></button>
+              <button id="setCodeStyleBare" class="theme-btn" data-i18n="s.theme.csBare"></button>
+              <button id="setCodeStylePlate" class="theme-btn" data-i18n="s.theme.csPlate"></button>
             </div>
           </div>
-          <div class="set-section" id="sec-about">
-            <div class="set-section-title" data-i18n="nav.about"><svg class="ic"><use href="#i-file"/></svg>关于</div>
-            <div class="set-row" data-search-ascii="version about tmmd" data-search-zh="版本 关于">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.about.ver">版本</div><div class="set-row-desc" data-i18n="s.about.verDesc">当前应用版本</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-wide" id="settingsVer">TMMD</span></div>
+          <div class="set-row" data-search-ascii="language english i18n locale" data-search-zh="语言 中文 日本語">
+            <div class="set-row-title" data-i18n="s.theme.lang"></div>
+            <div class="set-row-ctl seg-pill lang-switch">
+              <button id="langZh" class="theme-btn active" data-i18n="lang.zh"></button>
+              <button id="langEn" class="theme-btn">EN</button>
+              <button id="langJa" class="theme-btn" data-i18n="lang.ja"></button>
             </div>
-            <div class="set-row" data-search-ascii="update upgrade" data-search-zh="更新 升级 自动更新">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="upd.row">自动更新</div><div class="set-row-desc" data-i18n="upd.rowDesc">从官方发布取新版,在应用内下载并安装</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-wide" id="updState">—</span><button id="btnCheckUpdate"><span data-i18n="upd.check">检查更新</span></button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. 阅读 -->
+      <div class="set-section" id="sec-read">
+        <div class="set-section-title" data-i18n="nav.read"></div>
+        <div class="set-card">
+          <div class="set-row" data-search-ascii="dock pin autohide floating" data-search-zh="底部 悬浮岛 常显 自动隐身">
+            <div class="set-row-title" data-i18n="s.read.dockPin"></div>
+            <div class="set-row-ctl seg-pill">
+              <button id="setDockPinOn" class="theme-btn active" data-i18n="dock.pinned"></button>
+              <button id="setDockPinOff" class="theme-btn" data-i18n="dock.autoHide"></button>
             </div>
-            <div class="set-row" data-search-ascii="report docs" data-search-zh="报告 竞品 分析">
-              <div class="set-row-info"><div class="set-row-title" data-i18n="s.about.design">设计依据</div><div class="set-row-desc">docs/2026-10-24-竞品与差距分析.md</div></div>
-              <div class="set-row-ctl"><span class="settings-val settings-wide" data-i18n="s.about.designDesc">竞品调研 · 24 条视觉检查表</span></div>
+          </div>
+          <div class="set-row" data-search-ascii="font size preset read code demo" data-search-zh="字号 预设 阅读 代码 演示">
+            <div class="set-row-info">
+              <div class="set-row-title" data-i18n="s.read.preset"></div>
+              <div class="set-row-meta" id="valFontPreset"></div>
             </div>
+            <div class="set-row-ctl seg-pill">
+              <button id="setFontRead" class="theme-btn active" data-i18n="nav.read"></button>
+              <button id="setFontCode" class="theme-btn" data-i18n="s.read.presetCode"></button>
+              <button id="setFontDemo" class="theme-btn" data-i18n="s.read.presetDemo"></button>
+            </div>
+          </div>
+          <div class="set-row" data-search-ascii="font sans mono" data-search-zh="字体 无衬线 等宽">
+            <div class="set-row-title" data-i18n="s.read.font"></div>
+            <div class="set-row-ctl seg-pill">
+              <button id="setBodySans" class="theme-btn active" data-i18n="s.read.bodySans"></button>
+              <button id="setBodyMono" class="theme-btn" data-i18n="s.read.bodyMono"></button>
+            </div>
+          </div>
+          <div class="set-row set-row-stack" data-search-ascii="line height leading" data-search-zh="行高 间距 行距">
+            <div class="set-slider-head">
+              <span class="set-row-title" data-i18n="s.read.lineH"></span>
+              <span class="val-badge" id="valLineH">1.70</span>
+            </div>
+            <input type="range" id="setLineH" min="1.4" max="2" step="0.05" />
+          </div>
+          <div class="set-row" hidden>
+            <div class="set-row-ctl"><button id="setTbIcon" class="theme-btn active"></button><button id="setTbText" class="theme-btn"></button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. 阅读增强 -->
+      <div class="set-section" id="sec-enhance">
+        <div class="set-section-title" data-i18n="nav.enhance"></div>
+        <div class="set-card">
+          <div class="set-row" data-search-ascii="typewriter" data-search-zh="打字机 跟随 光标">
+            <div class="set-row-title" data-i18n="s.enh.typewriter"></div>
+            <div class="set-row-ctl seg-pill"><button id="setTypewriterOn" class="theme-btn" data-i18n="ui.on"></button><button id="setTypewriterOff" class="theme-btn active" data-i18n="ui.off"></button></div>
+          </div>
+          <div class="set-row" data-search-ascii="focus" data-search-zh="专注模式">
+            <div class="set-row-title" data-i18n="view.focus"></div>
+            <div class="set-row-ctl seg-pill"><button id="setFocusOn" class="theme-btn" data-i18n="ui.on"></button><button id="setFocusOff" class="theme-btn active" data-i18n="ui.off"></button></div>
+          </div>
+          <div class="set-row" data-search-ascii="zen hide chrome" data-search-zh="无干扰 全屏">
+            <div class="set-row-title" data-i18n="view.zen"></div>
+            <div class="set-row-ctl seg-pill"><button id="setZenOn" class="theme-btn" data-i18n="ui.on"></button><button id="setZenOff" class="theme-btn active" data-i18n="ui.off"></button></div>
+          </div>
+          <div class="set-row" data-search-ascii="code line number ln" data-search-zh="代码块 行号">
+            <div class="set-row-title" data-i18n="s.enh.codeLn"></div>
+            <div class="set-row-ctl seg-pill"><button id="setCodeLnOn" class="theme-btn active" data-i18n="ui.on"></button><button id="setCodeLnOff" class="theme-btn" data-i18n="ui.off"></button></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. 文件与导出 -->
+      <div class="set-section" id="sec-file">
+        <div class="set-section-title" data-i18n="nav.file"></div>
+        <div class="set-card">
+          <div class="set-row" data-search-ascii="md file assoc default" data-search-zh="默认打开 默认应用">
+            <div class="set-row-info">
+              <div class="set-row-title" data-i18n="s.file.assoc"></div>
+              <div class="set-row-meta" id="fileAssocStatus"></div>
+            </div>
+            <button id="btnFileAssoc" class="mini-btn" data-i18n="s.file.assocSet"></button>
+          </div>
+          <div class="set-row" data-search-ascii="restore tabs session startup" data-search-zh="启动 还原 标签页">
+            <div class="set-row-title" data-i18n="s.file.restoreTabs"></div>
+            <div class="set-row-ctl seg-pill"><button id="setRestoreOn" class="theme-btn" data-i18n="ui.on"></button><button id="setRestoreOff" class="theme-btn active" data-i18n="ui.off"></button></div>
+          </div>
+          <div class="set-row" data-search-ascii="html export pdf print" data-search-zh="导出 打印">
+            <div class="set-row-title" data-i18n="s.file.export"></div>
+            <div class="set-row-ctl">
+              <button id="setExportHtml" class="mini-btn" data-i18n="file.exportHtml"></button>
+              <button id="setPrintDoc" class="mini-btn" data-i18n="s.file.printBtn"></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. 快捷键 -->
+      <div class="set-section" id="sec-keys">
+        <div class="set-section-title" data-i18n="nav.keys"></div>
+        <div class="set-card">
+          <div class="set-row key-row" data-search-ascii="reveal folder explorer" data-search-zh="定位 打开所在文件夹"><span class="set-row-title" data-i18n="s.keys.reveal"></span><kbd class="key-cap">Ctrl+Shift+R</kbd></div>
+          <div class="set-row key-row" data-search-ascii="open file folder" data-search-zh="打开 文件 文件夹"><span class="set-row-title" data-i18n="s.keys.open"></span><kbd class="key-cap">Ctrl+O / Shift+O</kbd></div>
+          <div class="set-row key-row" data-search-ascii="find search" data-search-zh="查找 文内"><span class="set-row-title" data-i18n="s.keys.find"></span><kbd class="key-cap">Ctrl+F</kbd></div>
+          <div class="set-row key-row" data-search-ascii="focus" data-search-zh="专注"><span class="set-row-title" data-i18n="s.keys.focus"></span><kbd class="key-cap">Ctrl+Shift+F</kbd></div>
+          <div class="set-row key-row" data-search-ascii="zen" data-search-zh="无干扰"><span class="set-row-title" data-i18n="s.keys.zen"></span><kbd class="key-cap">F11</kbd></div>
+          <div class="set-row key-row" data-search-ascii="esc close" data-search-zh="关闭"><span class="set-row-title" data-i18n="s.keys.esc"></span><kbd class="key-cap">Esc</kbd></div>
+          <div class="set-row key-row" data-search-ascii="close tab" data-search-zh="关闭标签"><span class="set-row-title" data-i18n="s.keys.closeTab"></span><kbd class="key-cap">Ctrl+W</kbd></div>
+        </div>
+      </div>
+
+      <!-- 6. 关于 -->
+      <div class="set-section" id="sec-about">
+        <div class="set-section-title" data-i18n="nav.about"></div>
+        <div class="set-card">
+          <div class="set-row" data-search-ascii="version about tmmd" data-search-zh="版本 关于">
+            <div class="set-row-title" data-i18n="s.about.ver"></div>
+            <span class="val-badge" id="settingsVer">TMMD</span>
+          </div>
+          <div class="set-row" data-search-ascii="update upgrade" data-search-zh="更新 升级 自动更新">
+            <div class="set-row-info">
+              <div class="set-row-title" data-i18n="upd.row"></div>
+              <div class="set-row-meta" id="updState">—</div>
+            </div>
+            <button id="btnCheckUpdate" class="mini-btn"><span data-i18n="upd.check"></span></button>
           </div>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- R12b Round-2 玻璃面板收敛:总开关 + 材质 + 整窗底色(草稿+预览+应用) + 氛围三预设 + 文字阴影 + 浓度。
-       v1.8.16:分表面滑条仍是删的(单一浓度才"像一整块"),但**浓度**这条拖动条回来了(用户:
-       「应该可以用滚拖动条来拖动透明度」)—— 氛围三档只是它的快捷值,两边写同一个 SSOT(S.glass.conc)。 -->
-  <div id="glassPanel" class="settings-panel" hidden>
-    <div class="settings-header">
-      <span data-i18n="glass.title">玻璃质感</span>
-      <button id="btnGlassClose" class="settings-close" aria-label="关闭玻璃面板" data-i18n-aria="glass.closeAria">✕</button>
-    </div>
-    <div class="settings-body">
-      <div class="settings-row">
-        <label data-i18n="glass.effect">玻璃效果</label>
-        <button id="setGlassOn" class="theme-btn active" data-i18n="ui.on">开</button>
-        <button id="setGlassOff" class="theme-btn" data-i18n="ui.off">关</button>
-      </div>
-      <div class="settings-row">
-        <label data-i18n="glass.material">材质</label>
-        <select id="setGlassMaterial" class="set-select">
-          <option value="none" data-i18n="glass.mat.plain">直透(不模糊)</option>
-          <option value="acrylic" data-i18n="glass.mat.acrylic">磨砂(Acrylic)</option>
-          <option value="mica" data-i18n="glass.mat.mica">壁纸色(Mica)</option>
-        </select>
-      </div>
-      <div class="settings-row">
-        <label data-i18n="glass.sysState">系统状态</label>
-        <span class="settings-val settings-wide" id="glassSysState"></span>
-      </div>
-      <div class="settings-row">
-        <label data-i18n="glass.tint">整窗底色</label>
-        <input type="color" id="setGlassTint" class="set-color" value="#26282e" />
-        <span class="settings-val settings-wide" id="valGlassTint">#26282e</span>
-      </div>
-      <div class="settings-row">
-        <label></label>
-        <button id="btnTintApply" class="theme-btn" data-i18n="glass.apply">应用</button>
-        <button id="btnTintCancel" class="theme-btn" data-i18n="unsaved.cancel">取消</button>
-      </div>
-      <div class="settings-row">
-        <label data-i18n="glass.atmos">氛围</label>
-        <button id="setAtmosWeak" class="theme-btn" data-i18n="glass.atmosWeak">弱</button>
-        <button id="setAtmosMedium" class="theme-btn active" data-i18n="glass.atmosMedium">中</button>
-        <button id="setAtmosStrong" class="theme-btn" data-i18n="glass.atmosStrong">强</button>
-      </div>
-      <div class="settings-row">
-        <label data-i18n="glass.concRow">浓度</label>
-        <input type="range" id="setConc" min="1" max="100" step="1" value="40" />
-        <span class="settings-val" id="valConc">40%</span>
-      </div>
-      <div class="settings-row">
-        <label data-i18n="s.halo.title">文字阴影</label>
-        <input type="range" id="setHalo" min="0" max="100" step="5" value="55" />
-        <span class="settings-val" id="valHalo">55%</span>
-      </div>
-    </div>
-  </div>
-
+  <!-- 主工作区：纯 GPU 合成层三态全悬浮侧栏（0 Layout Reflow，飙满 120Hz+ 原生刷新率！） -->
   <main class="layout" id="layout">
-    <aside class="side" id="side">
-      <div class="side-head" id="sideHead">
-        <button id="btnBackToTree" class="back-btn" data-i18n="view.tree" hidden><svg class="ic sm"><use href="#i-back"/></svg> 文件树</button>
+    <!-- 态 B：左侧全悬浮迷你黑晶图标岛（四周悬空不贴边！底部配一键彻底隐藏钮） -->
+    <nav class="floating-rail" id="shadowRail" role="toolbar" data-i18n-aria="rail.aria">
+      <div class="rail-group">
+        <button class="rail-btn" data-rail-view="tree" data-i18n-title="view.tree" data-i18n-aria="view.tree"><svg class="ic"><use href="#i-tree"/></svg></button>
+        <button class="rail-btn" data-rail-view="toc" data-i18n-title="view.toc" data-i18n-aria="view.toc"><svg class="ic"><use href="#i-list"/></svg></button>
+        <button class="rail-btn" data-rail-view="map" data-i18n-title="view.map" data-i18n-aria="view.map"><svg class="ic"><use href="#i-map"/></svg></button>
+        <button class="rail-btn" data-rail-view="search" data-i18n-title="view.search" data-i18n-aria="view.search"><svg class="ic"><use href="#i-find"/></svg></button>
+      </div>
+      <div class="rail-group rail-bottom">
+        <button class="rail-btn" id="railReveal" data-i18n-title="docbar.revealTip" data-i18n-aria="docbar.reveal"><svg class="ic"><use href="#i-folder-open"/></svg></button>
+        <button class="rail-btn" id="railEdit" data-i18n-title="edit.edit" data-i18n-aria="edit.edit"><svg class="ic"><use href="#i-edit"/></svg></button>
+        <button class="rail-btn" id="btnTheme" data-i18n-title="menu.theme" data-i18n-aria="menu.theme"><svg class="ic"><use href="#i-moon"/></svg></button>
+        <button class="rail-btn" id="railSettings" data-i18n-title="settings.title" data-i18n-aria="settings.title"><svg class="ic"><use href="#i-settings"/></svg></button>
+        <i class="rail-sep"></i>
+        <button class="rail-btn rail-hide-btn" id="btnHideRail" data-i18n-title="side.hideCompletely" data-i18n-aria="side.hideCompletely"><svg class="ic"><use href="#i-chev-ll"/></svg></button>
+      </div>
+    </nav>
+
+    <!-- 态 A：左侧全悬浮展开黑晶侧栏岛（仅 transform/opacity GPU 合成动画，0 正文重排！） -->
+    <aside class="side floating-island" id="side">
+      <div class="side-island-head">
+        <div class="side-tabs" id="sideTabs" role="tablist">
+          <button class="side-tab active" data-side-view="tree" role="tab" aria-selected="true" data-i18n-title="view.tree" data-i18n-aria="view.tree"><svg class="ic"><use href="#i-tree"/></svg></button>
+          <button class="side-tab" data-side-view="toc" role="tab" aria-selected="false" data-i18n-title="view.toc" data-i18n-aria="view.toc"><svg class="ic"><use href="#i-list"/></svg></button>
+          <button class="side-tab" data-side-view="map" role="tab" aria-selected="false" data-i18n-title="view.map" data-i18n-aria="view.map"><svg class="ic"><use href="#i-map"/></svg></button>
+          <button class="side-tab" data-side-view="search" role="tab" aria-selected="false" data-i18n-title="view.search" data-i18n-aria="view.search"><svg class="ic"><use href="#i-find"/></svg></button>
+        </div>
+        <div class="side-head-acts">
+          <button class="side-fold-btn" id="btnCollapseSide" data-i18n-title="side.foldToMini" data-i18n-aria="side.foldToMini"><svg class="ic"><use href="#i-chev-l"/></svg></button>
+          <button class="side-fold-btn" id="btnHideSide" data-i18n-title="side.hideCompletely" data-i18n-aria="side.hideCompletely"><svg class="ic"><use href="#i-chev-ll"/></svg></button>
+        </div>
+      </div>
+      <div class="side-head" id="sideHead" hidden>
+        <button id="btnBackToTree" class="back-btn" data-i18n="view.tree" hidden><svg class="ic sm"><use href="#i-back"/></svg></button>
       </div>
       <div class="side-scroll" id="sideScroll">
         <div id="sideBody"></div>
-        <div class="side-empty" id="sideEmpty" data-i18n-html="side.emptyHtml">还没有打开文件夹。<br/>点上方「文件夹」,或把 .md 文件拖进窗口。</div>
-      </div>
-      <div class="side-vresizer" id="sideVResizer" title="拖拽调整上下高度" data-i18n-title="side.resizeH"></div>
-      <section class="side-bottom" id="sideBottom">
-        <div class="side-bottom-head"><span data-i18n="doc.recent">最近打开</span><span id="recentCount"></span></div>
-        <div class="side-bottom-list" id="recentList"></div>
-      </section>
-    </aside>
-    <div class="side-resizer" id="sideResizer" title="拖拽调整侧栏宽度" data-i18n-title="side.resizeW"></div>
-    <section class="reader" id="reader">
-      <div class="reader-inner" id="readerInner">
-        <div class="empty" id="readerEmpty">
-          <h2 data-i18n="empty.title">还没有打开任何文档</h2>
-          <p data-i18n="empty.sub">轻量本地 Markdown 阅读器</p>
-          <p class="empty-actions"><button type="button" id="emptyOpenFolder" data-i18n="file.openFolder">打开文件夹</button> <button type="button" id="emptyOpenFile" data-i18n="file.openFile">打开文件</button></p>
-          <p class="empty-hint" data-i18n="empty.hint">也可以把 .md 文件拖进窗口。</p>
+        <div class="side-empty" id="sideEmpty">
+          <div class="side-empty-ic"><svg class="ic"><use href="#i-folder"/></svg></div>
+          <div data-i18n-html="side.emptyHtml"></div>
+          <button class="side-empty-btn" id="sideEmptyOpenFolder" type="button" data-i18n="file.openFolder"></button>
         </div>
       </div>
+      <div class="side-vresizer" id="sideVResizer" data-i18n-title="side.resizeH"></div>
+      <section class="side-bottom" id="sideBottom">
+        <div class="side-bottom-head"><span data-i18n="doc.recent"></span><span id="recentCount"></span></div>
+        <div class="side-bottom-list" id="recentList"></div>
+      </section>
+      <div class="side-resizer" id="sideResizer" data-i18n-title="side.resizeW"></div>
+    </aside>
+
+    <!-- 纯净恒宽阅读舞台（绝不随侧栏开合重排，保证 120Hz–240Hz 满帧丝滑！） -->
+    <section class="reader" id="reader">
+      <div class="doc-meta-strip" id="docMetaStrip" hidden>
+        <button class="dms-path" id="btnDocInfo" type="button" data-i18n-title="docpill.tip">
+          <svg class="ic"><use href="#i-folder-open"/></svg>
+          <span id="docPillDir"></span>
+          <svg class="ic chev"><use href="#i-caret"/></svg>
+        </button>
+        <span class="dms-stats" id="dmsStats"></span>
+      </div>
+
+      <div class="reader-inner" id="readerInner"></div>
       <textarea id="editor" class="editor" spellcheck="false" hidden></textarea>
+
+      <!-- 底部居中黑晶悬浮岛 -->
+      <div id="dockHotspot" class="dock-hotspot">
+        <nav id="prismDock" class="prism-dock" data-i18n-aria="dock.aria">
+          <button class="dock-btn" data-dock-view="tree" data-i18n-title="view.tree" data-i18n-aria="view.tree"><svg class="ic"><use href="#i-tree"/></svg></button>
+          <button class="dock-btn" data-dock-view="toc" data-i18n-title="view.toc" data-i18n-aria="view.toc"><svg class="ic"><use href="#i-list"/></svg></button>
+          <i class="dock-sep"></i>
+          <button class="dock-btn" id="dockReveal" data-i18n-title="docbar.revealTip" data-i18n-aria="docbar.reveal"><svg class="ic"><use href="#i-folder-open"/></svg></button>
+          <button class="dock-btn" id="dockCopyPath" data-i18n-title="docbar.copy" data-i18n-aria="docbar.copy"><svg class="ic"><use href="#i-copy"/></svg></button>
+          <button class="dock-btn" id="dockEdit" data-i18n-title="edit.edit" data-i18n-aria="edit.edit"><svg class="ic"><use href="#i-edit"/></svg></button>
+          <button class="dock-btn" id="dockFind" data-i18n-title="view.find" data-i18n-aria="view.find"><svg class="ic"><use href="#i-find"/></svg></button>
+          <button class="dock-btn" id="dockFav" data-i18n-title="doc.fav" data-i18n-aria="doc.fav"><svg class="ic"><use href="#i-star"/></svg></button>
+          <i class="dock-sep"></i>
+          <button class="dock-btn" id="btnSettings" data-i18n-title="settings.title" data-i18n-aria="settings.title"><svg class="ic"><use href="#i-settings"/></svg><span class="upd-dot" id="updDot" hidden data-i18n-title="upd.badge"></span></button>
+          <button class="dock-btn" id="btnDockMore" data-drawer="menuFile" data-i18n-title="menu.file" data-i18n-aria="menu.file"><svg class="ic"><use href="#i-more"/></svg></button>
+          <button class="dock-btn dock-pin active" id="dockPin" data-i18n-title="dock.pinTip" data-i18n-aria="dock.pinTip"><svg class="ic"><use href="#i-pin"/></svg></button>
+        </nav>
+      </div>
     </section>
   </main>
 
-  <!-- v1.7 文内查找(Ctrl+F):浮在阅读区右上,不参与正文流 -->
+  <!-- 文内查找黑晶浮条（Ctrl+F） -->
   <div class="findbar" id="findBar" hidden>
-    <input type="text" id="findInput" class="set-text" placeholder="在本文中查找" data-i18n-ph="find.placeholder" autocomplete="off" />
-    <button type="button" id="findCase" class="tb-btn find-opt" title="区分大小写" data-i18n-title="find.case">Aa</button>
-    <button type="button" id="findRegex" class="tb-btn find-opt" title="正则表达式" data-i18n-title="find.regex">.*</button>
-    <button type="button" id="findWord" class="tb-btn find-opt" title="全字匹配" data-i18n-title="find.word">ab</button>
+    <input type="text" id="findInput" class="set-text" data-i18n-ph="find.placeholder" autocomplete="off" />
+    <button type="button" id="findCase" class="find-opt" data-i18n-title="find.case">Aa</button>
+    <button type="button" id="findRegex" class="find-opt" data-i18n-title="find.regex">.*</button>
+    <button type="button" id="findWord" class="find-opt" data-i18n-title="find.word">ab</button>
     <span class="find-count" id="findCount">0/0</span>
-    <button type="button" id="findPrev" class="tb-btn" title="上一个 (Shift+Enter)" data-i18n-title="find.prev"><svg class="ic sm"><use href="#i-caret"/></svg></button>
-    <button type="button" id="findNext" class="tb-btn" title="下一个 (Enter)" data-i18n-title="find.next"><svg class="ic sm" style="transform:rotate(180deg)"><use href="#i-caret"/></svg></button>
-    <button type="button" id="findClose" class="tb-btn" title="关闭 (Esc)" data-i18n-title="find.close"><svg class="ic sm"><use href="#i-close"/></svg></button>
+    <button type="button" id="findPrev" class="find-nav" data-i18n-title="find.prev"><svg class="ic sm"><use href="#i-caret"/></svg></button>
+    <button type="button" id="findNext" class="find-nav" data-i18n-title="find.next"><svg class="ic sm" style="transform:rotate(180deg)"><use href="#i-caret"/></svg></button>
+    <button type="button" id="findClose" class="find-nav" data-i18n-title="find.close"><svg class="ic sm"><use href="#i-close"/></svg></button>
+  </div>
+
+  <!-- 编辑器查找替换条（Ctrl+H） -->
+  <div class="findbar edit-findbar" id="editFindBar" hidden>
+    <input type="text" id="editFindQ" class="set-text" data-i18n-ph="find.placeholder" autocomplete="off" />
+    <span class="find-count" id="editFindCnt">0/0</span>
+    <input type="text" id="editFindR" class="set-text" data-i18n-ph="edfind.repPh" autocomplete="off" />
   </div>
 
   <div class="toast" id="toast" hidden></div>
-  <div class="immersive-hint" id="immersiveHint" data-i18n="zen.hint">按 F11 或 Esc 退出无干扰模式</div>
+  <div class="immersive-hint" id="immersiveHint" data-i18n="zen.hint"></div>
 </body>
 </html>

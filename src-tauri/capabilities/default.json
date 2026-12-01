@@ -38,6 +38,7 @@
     "allow-search-library",
     "allow-export-file",
     "allow-open-any",
+    "allow-reveal-in-folder",
     "allow-allow-close",
     "allow-create-file",
     "allow-rename-file",

@@ -291,6 +291,12 @@
           "markdownDescription": "Allow rename_file (囚笼内重命名/移动;目标已存在则拒绝)"
         },
         {
+          "description": "Allow reveal_in_folder (在资源管理器中定位文件或打开所在文件夹)",
+          "type": "string",
+          "const": "allow-reveal-in-folder",
+          "markdownDescription": "Allow reveal_in_folder (在资源管理器中定位文件或打开所在文件夹)"
+        },
+        {
           "description": "Allow save_path single-file write",
           "type": "string",
           "const": "allow-save-path",

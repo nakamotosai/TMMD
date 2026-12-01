@@ -33,38 +33,29 @@ let histLock = false; // doUndo/doRedo 编程赋值期间抑制 input 记史
 // resize 防抖计时器（重排工具栏溢出；曾用于透明窗合成层 hack，见 wire 内注释）
 const resizeTimer = { _t: 0 };
 const PALETTES = {
-  dark: ['charcoal', 'gruvbox'],
-  light: ['paper', 'gruvbox'],
+  dark: ['obsidian', 'charcoal', 'gruvbox'],
+  light: ['neutral', 'paper'],
 };
 const SWATCH_COLORS = {
-  'charcoal': '#e0a458', 'paper': '#b3541e', 'gruvbox': '#fe8019',
+  'obsidian': '#121215', 'charcoal': '#2a2a2f', 'gruvbox': '#fe8019',
+  'neutral': '#e4e4e7', 'paper': '#d9ccb2',
 };
-// R12b Round-2 氛围三预设：中 = R12a 默认(12/25/35/30)，弱接近清水，强深度磨砂；底色透明度(base)随预设走，后端 alpha 按拆分份额走(v1.8)
-// R12b 字号三预设：阅读 = 旧默认(1.75/16/14)，代码放大代码，演示整体放大
-/* v1.8 整窗一整块玻璃:氛围档不再分四路浓度,只给**一个总浓度**(percent)。
- * 默认浓度 = GLASS_CONC_DEFAULT = 40(用户 2026-10-25 定调:"要 40%,总之我要透出来半透明效果"),
- * 比 pebrel 的 45 再透一点点;选它就意味着接受亮壁纸处文字对比下降(实测见 docs/CHANGELOG.md 的 v1.8.1),
- * 所以滑条留着:嫌淡就往上推(strong=70)。 */
-// 单一浓度的唯一 SSOT:预设 / 兜底 / 回显全用它,别再散写字面量(此前 3 处兜底写 45,与预设 40 打架)。
-const GLASS_CONC_DEFAULT = 40;
-const HALO_DEFAULT = 55;   // 文字晕默认强度(%);v1.9 起正文另走 --halo-k-reader(.68 倍),铬层仍用满档
+const GLASS_CONC_DEFAULT = 36;
+const HALO_DEFAULT = 60;
+const GLASS_TINT_DEFAULT = '#0a0a0c';
 const ATMOS_PRESETS = {
-  weak: { conc: 20, text: 100 },
+  weak: { conc: 22, text: 100 },
   medium: { conc: GLASS_CONC_DEFAULT, text: 100 },
-  strong: { conc: 70, text: 100 },
+  strong: { conc: 65, text: 100 },
 };
-/* 浓度 → 氛围档的**唯一**映射(v1.8.16 收):存档迁移与浓度拖动条都调它。
- * 阈值 60/25 是 v1.8 定的(conc≥60 强 / ≤25 弱 / 其余中),别再各处复写一份。 */
-const atmosOf = (conc) => (Number(conc) >= 60 ? 'strong' : Number(conc) <= 25 ? 'weak' : 'medium');
+const atmosOf = (conc) => (Number(conc) >= 56 ? 'strong' : Number(conc) <= 26 ? 'weak' : 'medium');
 const FONT_PRESETS = {
   read: { h1: 1.75, body: 16, code: 14 },
   code: { h1: 1.6, body: 15, code: 15 },
   demo: { h1: 2.1, body: 19, code: 16 },
 };
-// R12b 旧存档前迁：on/material/tint 原样保留；铬/正文/浮层三路均值就近落氛围档(>=45 强，<=18 弱，其余中)；数值按档重写
 function migrateGlass(g) {
-  // halo = 文字晕强度 0–100(玻璃面板「文字阴影」拖动条)。2026-10-25 用户"晕太重,有点丑" → 提成可调,默认 55。
-  const d = { on: true, material: 'acrylic', tint: '#26282e', atmos: 'medium', halo: HALO_DEFAULT, ...ATMOS_PRESETS.medium };
+  const d = { on: true, material: 'acrylic', tint: GLASS_TINT_DEFAULT, atmos: 'medium', halo: HALO_DEFAULT, ...ATMOS_PRESETS.medium };
   if (!(g && typeof g === 'object' && 'tint' in g)) return d;
   const out = { ...d };
   if (typeof g.on === 'boolean') out.on = g.on;
@@ -117,18 +108,19 @@ const S = {
   recent: LS.get('sr_recent', []),
   favorites: LS.get('sr_favorites', []),
   theme: LS.get('sr_theme', 'dark'),
-  palette: LS.get('sr_palette', 'charcoal'),
+  palette: LS.get('sr_palette', 'obsidian'),
   h1Size: LS.get('sr_h1', 1.75),
   bodySize: LS.get('sr_body', 16),
   codeSize: LS.get('sr_code', 14),
   fontPreset: migrateFontPreset(),
   glass: migrateGlass(LS.get('sr_glass', null)),
-  sideW: LS.get('sr_side_w', 260),
+  sideW: LS.get('sr_side_w', 248),
+  sideMode: LS.get('sr_side_mode', LS.get('sr_side_col', false) ? 'rail' : 'expanded'),
   sideCollapsed: LS.get('sr_side_col', false),
   sideCompact: LS.get('sr_side_compact', false),
-  sideBottomH: LS.get('sr_side_bottom_h', 180),
+  sideBottomH: LS.get('sr_side_bottom_h', 168),
+  dockPinned: LS.get('sr_dock_pin', true) !== false,
   toolbarMode: LS.get('sr_tb_mode', 'icon'),
-  // v1.7 排版与阅读增强(docs/2026-10-24-竞品与差距分析.md P0/P1)
   bodyFont: LS.get('sr_body_font', 'sans'),
   measure: LS.get('sr_measure', 34),
   lineH: LS.get('sr_line_h', 1.7),
@@ -493,8 +485,6 @@ function renderMarkdown(md, absParam) {
   const rd = $id('reader');
   rd.scrollTop = 0; // 容器复用：先清旧文件滚动残留，防切换 md 后新文件停在底部
   if (absParam && top > 0) {
-    // 恢复上次阅读位置；值超出正文可滚高度 = 内容结构已变或值已陈旧毒化，
-    // 归零从头读，避免首屏直接落在文末稀疏区（2026-08-05 用户"首屏黑"根因）
     const max = rd.scrollHeight - rd.clientHeight;
     if (top > max) {
       LS.del('sr_scr_' + absParam);
@@ -503,6 +493,8 @@ function renderMarkdown(md, absParam) {
     }
   }
   refreshFavDocBtn();
+  renderDocBar();
+  renderStatusBar(src0);
   if (S.view === 'toc' || S.view === 'map') renderSide();
 }
 
@@ -580,18 +572,24 @@ async function confirmLeaveEdit() {
 }
 /* 编辑态按钮的文案:既要跟状态走,也要跟语言走 —— leaveEdit/enterEdit/语言切换共用一个出口 */
 function syncEditBtn() {
-  const b = $id('btnEdit');
-  if (!b) return;
-  const lab = b.querySelector('span'); const u = b.querySelector('use');
-  if (S.editing) {
-    if (lab) lab.textContent = t('edit.save');
-    if (u) u.setAttribute('href', '#i-save');
-    b.title = t('edit.saveTip');
-  } else {
-    if (lab) lab.textContent = t('edit.edit');
-    if (u) u.setAttribute('href', '#i-edit');
-    b.title = t('edit.enterTip');
-  }
+  const applyTo = (b, compact) => {
+    if (!b) return;
+    const lab = b.querySelector('span'); const u = b.querySelector('use');
+    if (S.editing) {
+      if (lab) lab.textContent = compact ? t('unsaved.save') : t('edit.save');
+      if (u) u.setAttribute('href', '#i-save');
+      b.title = t('edit.saveTip');
+      b.classList.add('active');
+    } else {
+      if (lab) lab.textContent = compact ? t('menu.edit') : t('edit.edit');
+      if (u) u.setAttribute('href', '#i-edit');
+      b.title = t('edit.enterTip');
+      b.classList.remove('active');
+    }
+  };
+  applyTo($id('btnEdit'), false);
+  applyTo($id('dockEdit'), true);
+  applyTo($id('railEdit'), true);
 }
 function leaveEdit() {
   if (!S.editing) return;
@@ -1177,6 +1175,134 @@ function cycleTab(dir) {
   const n = S.tabs[(i + dir + S.tabs.length) % S.tabs.length];
   if (n) activateTab(n, {});
 }
+function parentDirOf(abs) {
+  if (!abs) return '';
+  const s = String(abs);
+  const m = s.match(/^(.*)[\\/][^\\/]+$/);
+  if (!m) return '';
+  const d = m[1];
+  return /^[a-zA-Z]:$/.test(d) ? d + '\\' : d;
+}
+async function revealInFolder(targetPath) {
+  const p = targetPath || (S.cur && S.cur.abs) || (S.root && S.root.rootPath);
+  if (!p) return toast(t('toast.noDoc'));
+  if (!invoke) return toast(t('toast.needDesktop'));
+  try {
+    await invoke('reveal_in_folder', { path: p });
+  } catch (e) {
+    toast(t('toast.revealFail') + trErr(e));
+  }
+}
+async function copyFilePath(targetPath) {
+  const p = targetPath || (S.cur && S.cur.abs);
+  if (!p) return toast(t('toast.noDoc'));
+  try {
+    await navigator.clipboard.writeText(p);
+    toast(t('toast.pathCopied'));
+  } catch {
+    toast(t('toast.copyFail'));
+  }
+}
+async function loadParentDirToSide(absPath) {
+  const p = absPath || (S.cur && S.cur.abs);
+  if (!p) return toast(t('toast.noDoc'));
+  const dir = parentDirOf(p);
+  if (!dir) return toast(t('toast.noFolder'));
+  if (!invoke) return toast(t('toast.needDesktop'));
+  const name = dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || dir;
+  const rootMeta = { id: 'r' + Date.now(), name, path: dir };
+  S.roots = S.roots.filter((r) => normPath(r.path) !== normPath(dir));
+  S.roots.unshift(rootMeta);
+  LS.set('sr_roots', S.roots);
+  invoke('save_roots', { roots: S.roots }).catch(() => {});
+  await loadRoot(rootMeta);
+  if (S.sideCollapsed) applySideCollapsed(false);
+  toast(t('toast.dirLoaded', { name }));
+}
+function countDocStats(raw) {
+  const s = String(raw || '').replace(/```[\s\S]*?```/g, ' ').replace(/[#>*_`~\[\]()!|]/g, ' ');
+  const cjk = (s.match(/[\u3400-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/g) || []).length;
+  const latin = (s.replace(/[\u3400-\u9FFF\uF900-\uFAFF\u3040-\u30FF\uAC00-\uD7AF]/g, ' ').match(/[A-Za-z0-9_]+/g) || []).length;
+  const words = cjk + latin;
+  const mins = Math.max(1, Math.round(words / 360));
+  return { words, mins };
+}
+function renderDocBar() {
+  const strip = $id('docMetaStrip');
+  const pill = $id('btnDocInfo');
+  const pillDir = $id('docPillDir');
+  const abs = S.cur && S.cur.abs;
+  if (strip) strip.hidden = !abs;
+  if (pill) pill.hidden = !abs;
+  if (!abs) {
+    if (pillDir) pillDir.textContent = '';
+    const pop = $id('docInfoPop');
+    if (pop && !pop.hidden) closeDrawers();
+    return;
+  }
+  const dir = parentDirOf(abs);
+  const segs = dir ? dir.replace(/[\\/]+$/, '').split(/[\\/]/).filter(Boolean) : [];
+  const shortDir = segs.length >= 2 ? segs.slice(-2).join(' / ') : (segs[0] || dir || '');
+  if (pillDir) pillDir.textContent = shortDir ? (shortDir + ' / ' + fileName(abs)) : fileName(abs);
+  const nm = $id('dipName'); if (nm) nm.textContent = fileName(abs);
+  const pt = $id('dipPath'); if (pt) pt.textContent = abs;
+  const ld = $id('dipLoadDir');
+  if (ld) {
+    const sameRoot = S.root && dir && normPath(S.root.rootPath) === normPath(dir);
+    ld.hidden = !!sameRoot;
+  }
+}
+function renderStatusBar(rawOverride) {
+  const st = $id('dipStats');
+  const dms = $id('dmsStats');
+  const abs = S.cur && S.cur.abs;
+  if (abs) {
+    const { words, mins } = countDocStats(rawOverride != null ? rawOverride : (S.cur && S.cur.raw));
+    const txt = t('status.words', { n: words.toLocaleString() }) + ' · ' + t('status.readMin', { n: mins });
+    if (st) st.textContent = txt;
+    if (dms) dms.textContent = txt;
+  } else {
+    if (st) st.textContent = '';
+    if (dms) dms.textContent = '';
+  }
+}
+function renderLaunchpadRecent() {
+  const box = $id('lpRecent');
+  if (!box) return;
+  const list = S.recent.slice(0, 5);
+  box.hidden = !list.length;
+  if (!list.length) { box.innerHTML = ''; return; }
+  box.innerHTML = '';
+  const head = document.createElement('div');
+  head.className = 'lp-recent-head';
+  head.textContent = t('doc.recent');
+  box.appendChild(head);
+  const wrap = document.createElement('div');
+  wrap.className = 'lp-recent-list';
+  list.forEach((abs) => {
+    const row = document.createElement('div');
+    row.className = 'lp-recent-row';
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'lp-recent-main';
+    main.title = abs;
+    main.innerHTML = '<svg class="ic sm lp-recent-ic"><use href="#i-file"/></svg><span class="lp-recent-txt"><span class="lp-recent-name"></span><span class="lp-recent-path"></span></span>';
+    main.querySelector('.lp-recent-name').textContent = fileName(abs);
+    main.querySelector('.lp-recent-path').textContent = parentDirOf(abs) || abs;
+    main.addEventListener('click', () => openExternal(abs));
+    const rev = document.createElement('button');
+    rev.type = 'button';
+    rev.className = 'lp-recent-reveal';
+    rev.title = t('file.revealFolder');
+    rev.innerHTML = '<svg class="ic sm"><use href="#i-folder-open"/></svg><span></span>';
+    rev.querySelector('span').textContent = t('docbar.folderShort');
+    rev.addEventListener('click', (e) => { e.stopPropagation(); revealInFolder(abs); });
+    row.appendChild(main);
+    row.appendChild(rev);
+    wrap.appendChild(row);
+  });
+  box.appendChild(wrap);
+}
 function renderEmpty() {
   S.cur = null;
   S.toc = [];
@@ -1184,13 +1310,31 @@ function renderEmpty() {
   const inner = $id('readerInner');
   if (inner) {
     inner.hidden = false;
-    inner.innerHTML = '<div class="empty" id="readerEmpty"><h2 data-i18n="empty.title"></h2><p data-i18n="empty.sub"></p><p class="empty-actions"><button type="button" id="emptyOpenFolder" data-i18n="empty.openFolder"></button> <button type="button" id="emptyOpenFile" data-i18n="empty.openFile"></button></p><p class="empty-hint" data-i18n="empty.hint"></p></div>';
+    const verTxt = ($id('settingsVer')?.textContent || '').replace(/^TMMD\s*/i, '') || 'v2.0';
+    inner.innerHTML =
+      '<div class="empty launchpad" id="readerEmpty">' +
+        '<div class="lp-mark" aria-hidden="true">' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><path d="M5 6h14M12 6v12"/><rect x="3" y="3" width="18" height="18" rx="4" opacity=".45"/></svg>' +
+        '</div>' +
+        '<div class="lp-brand-row"><h2>TMMD</h2><span class="lp-ver">' + verTxt + '</span></div>' +
+        '<p class="lp-sub" data-i18n="empty.sub"></p>' +
+        '<div class="empty-actions">' +
+          '<button type="button" id="emptyOpenFolder" class="btn-primary"><svg class="ic sm"><use href="#i-folder"/></svg><span data-i18n="empty.openFolder"></span><kbd>Ctrl+Shift+O</kbd></button>' +
+          '<button type="button" id="emptyOpenFile" class="btn-secondary"><svg class="ic sm"><use href="#i-file"/></svg><span data-i18n="empty.openFile"></span><kbd>Ctrl+O</kbd></button>' +
+        '</div>' +
+        '<div class="lp-recent" id="lpRecent" hidden></div>' +
+        '<p class="empty-hint"><svg class="ic sm"><use href="#i-upload"/></svg><span data-i18n="empty.hint"></span></p>' +
+      '</div>';
     $id('emptyOpenFolder')?.addEventListener('click', onOpenFolder);
     $id('emptyOpenFile')?.addEventListener('click', pickOpenFile);
   }
   document.title = t('app.title');
   markActive(null);
-  try { applyI18n(); } catch { /* v1.7:空态重建后重贴语言 */ }
+  refreshFavDocBtn();
+  renderDocBar();
+  renderStatusBar();
+  renderLaunchpadRecent();
+  try { applyI18n(); } catch { /* 空态重建后重贴语言 */ }
   if (S.view === 'toc' || S.view === 'map') renderSide();
 }
 function renderTabs() {
@@ -1203,6 +1347,7 @@ function renderTabs() {
     b.type = 'button';
     b.className = 'tab' + (tb.abs === S.activeKey ? ' active' : '');
     b.title = tb.abs;
+    b.dataset.abs = tb.abs;
     const nm = document.createElement('span');
     nm.className = 'tab-name';
     nm.textContent = fileName(tb.abs);
@@ -1223,11 +1368,20 @@ function renderTabs() {
     x.addEventListener('click', (e) => { e.stopPropagation(); closeTab(tb.abs); });
     b.appendChild(x);
     b.addEventListener('click', () => { if (tb.abs !== S.activeKey) activateTab(tb, {}); });
+    b.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      showCtxMenu(e.clientX, e.clientY, [
+        { label: t('file.revealFolder'), fn: () => revealInFolder(tb.abs) },
+        { label: t('file.copyPath'), fn: () => copyFilePath(tb.abs) },
+        { label: t('file.loadParent'), fn: () => loadParentDirToSide(tb.abs) },
+        { label: t('tab.close'), fn: () => closeTab(tb.abs) },
+      ]);
+    });
     bar.appendChild(b);
   });
   const act = bar.querySelector('.tab.active');
   if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  if (typeof layoutToolbar === 'function') layoutToolbar();   // R7b：标签占宽变化后重排工具栏溢出
+  if (typeof layoutToolbar === 'function') layoutToolbar();
 }
 async function restoreTabs() {
   renderTabs();
@@ -1293,12 +1447,19 @@ function renderFavDocBtn(btn) {
 }
 function refreshFavDocBtn() {
   const btn = $id('btnFavDoc');
-  if (!btn) return;
-  btn.disabled = !S.cur;
-  renderFavDocBtn(btn);
+  if (btn) { btn.disabled = !S.cur; renderFavDocBtn(btn); }
+  const dFav = $id('dockFav');
+  if (dFav) { dFav.disabled = !S.cur; renderFavDocBtn(dFav); }
+  const dRev = $id('dockReveal'); if (dRev) dRev.disabled = !S.cur && !(S.root && S.root.rootPath);
+  const dCp = $id('dockCopyPath'); if (dCp) dCp.disabled = !S.cur;
+  const dEd = $id('dockEdit'); if (dEd) dEd.disabled = !S.cur;
+  const rRev = $id('railReveal'); if (rRev) rRev.disabled = !S.cur && !(S.root && S.root.rootPath);
+  const rEd = $id('railEdit'); if (rEd) rEd.disabled = !S.cur;
   const rf = $id('btnRefresh'); if (rf) rf.disabled = !S.cur;
   const ed = $id('btnEdit'); if (ed) ed.disabled = !S.cur;
-  // 编辑第二批:另存为任何时候只要打开着文档就能用;重命名/删除只对"库内文件"开放(库外不支持)
+  const rv = $id('btnMenuRevealFolder'); if (rv) rv.disabled = !S.cur;
+  const cp = $id('btnMenuCopyPath'); if (cp) cp.disabled = !S.cur;
+  const lp = $id('btnMenuLoadParent'); if (lp) lp.disabled = !S.cur;
   const inRoot = !!(S.cur && getTab(S.cur.abs) && getTab(S.cur.abs).relPos);
   const sa = $id('btnSaveAs'); if (sa) sa.disabled = !S.cur;
   const rn = $id('btnRenameDoc'); if (rn) rn.disabled = !inRoot;
@@ -1306,11 +1467,26 @@ function refreshFavDocBtn() {
 }
 
 /* ==================== 侧栏 ==================== */
+function syncSideTabs() {
+  $qa('#sideTabs .side-tab').forEach((b) => {
+    const act = b.dataset.sideView === S.view;
+    b.classList.toggle('active', act);
+    b.setAttribute('aria-selected', act ? 'true' : 'false');
+  });
+  $qa('#shadowRail [data-rail-view]').forEach((b) => {
+    b.classList.toggle('active', !S.sideCollapsed && b.dataset.railView === S.view);
+  });
+  $qa('#prismDock [data-dock-view]').forEach((b) => {
+    b.classList.toggle('active', !S.sideCollapsed && b.dataset.dockView === S.view);
+  });
+}
 function renderSide() {
   const side = $id('sideBody');
   side.innerHTML = '';
   $id('sideEmpty').hidden = true;
-  $id('btnBackToTree').hidden = (S.view !== 'toc' && S.view !== 'map' && S.view !== 'search');
+  const backBtn = $id('btnBackToTree');
+  if (backBtn) backBtn.hidden = true;   // 顶置 4 格分段胶囊已取代旧返回按钮
+  syncSideTabs();
   if (S.view === 'toc') { renderToc(side); return; }
   if (S.view === 'map') { renderMap(side); return; }
   if (S.view === 'search') { renderSearch(side); return; }
@@ -1318,9 +1494,31 @@ function renderSide() {
 }
 function renderTree(side) {
   if (!S.root) { $id('sideEmpty').hidden = false; return; }
-  const t = document.createElement('div');
-  t.className = 'side-title'; t.textContent = S.root.name || '…';
-  side.appendChild(t);
+  const headRow = document.createElement('div');
+  headRow.className = 'side-title-row';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'side-title';
+  titleEl.textContent = S.root.name || '…';
+  titleEl.title = S.root.rootPath || '';
+  const acts = document.createElement('div');
+  acts.className = 'side-title-acts';
+  const revBtn = document.createElement('button');
+  revBtn.type = 'button';
+  revBtn.className = 'side-mini-btn';
+  revBtn.title = t('file.revealFolder');
+  revBtn.innerHTML = '<svg class="ic sm"><use href="#i-folder-open"/></svg>';
+  revBtn.addEventListener('click', () => revealInFolder(S.root.rootPath));
+  const newBtn = document.createElement('button');
+  newBtn.type = 'button';
+  newBtn.className = 'side-mini-btn';
+  newBtn.title = t('file.new');
+  newBtn.innerHTML = '<svg class="ic sm"><use href="#i-plus"/></svg>';
+  newBtn.addEventListener('click', () => newDoc());
+  acts.appendChild(revBtn);
+  acts.appendChild(newBtn);
+  headRow.appendChild(titleEl);
+  headRow.appendChild(acts);
+  side.appendChild(headRow);
   const tree = document.createElement('div');
   tree.className = 'tree';
   (S.root.scan && S.root.scan.tree ? S.root.scan.tree : []).forEach((n) => tree.appendChild(treeItem(n, 0)));
@@ -1503,17 +1701,24 @@ function openDrawer(id, btn) {
   closeDrawers();
   const r = btn.getBoundingClientRect();
   d.hidden = false;
-  d.style.left = Math.max(4, Math.min(r.left, window.innerWidth - d.offsetWidth - 8)) + 'px';
-  d.style.top = (r.bottom + 2) + 'px';
+  const dw = d.offsetWidth || 240;
+  const dh = d.offsetHeight || 200;
+  const left = Math.max(8, Math.min(r.left, window.innerWidth - dw - 8));
+  let top = r.bottom + 6;
+  if (top + dh > window.innerHeight - 10) {
+    top = Math.max(8, r.top - dh - 8);
+  }
+  d.style.left = left + 'px';
+  d.style.top = top + 'px';
   drawerOpen = id;
   btn.classList.add('active');
   if (id === 'menuDoc') renderDocDrawer();
 }
 function closeDrawers() {
   if (!drawerOpen) return;
-  $id(drawerOpen).hidden = true;
-  const t = $q('[data-drawer].active');
-  if (t) t.classList.remove('active');
+  const el = $id(drawerOpen);
+  if (el) el.hidden = true;
+  $qa('[data-drawer].active, #btnDocInfo.active').forEach((x) => x.classList.remove('active'));
   drawerOpen = null;
 }
 function drawerFileRow(abs, isFav) {
@@ -1977,25 +2182,53 @@ function applySideWidth(w) {
   LS.set('sr_side_w', w);
   // 侧栏宽度只走拖拽分隔条（#sideResizer），面板内滑杆已删，不再回写控件
 }
-// R10a：侧栏开关唯一入口（顶栏常驻按钮＋视图菜单共用；窄窗手动拨过即加锁）
+// 三态全悬浮侧栏状态机（expanded 展开浮岛 → rail 悬浮迷你图标岛 → hidden 彻底隐藏）
 function toggleSide() {
-  if (window.innerWidth < 880) sideManualLock = true;   // v1.9.2: with autoFoldSide (880)
+  if (window.innerWidth < 880) sideManualLock = true;
   sideAutoFolded = false;
-  applySideCollapsed(!S.sideCollapsed);
+  const next = S.sideMode === 'expanded' ? 'rail' : (S.sideMode === 'rail' ? 'hidden' : 'expanded');
+  applySideMode(next);
 }
-function applySideCollapsed(c) {
-  S.sideCollapsed = c;
-  LS.set('sr_side_col', c);
+function applySideMode(mode) {
+  const m = (mode === 'expanded' || mode === 'rail' || mode === 'hidden') ? mode : 'expanded';
+  S.sideMode = m;
+  S.sideCollapsed = m !== 'expanded';
+  LS.set('sr_side_mode', m);
+  LS.set('sr_side_col', S.sideCollapsed);
+  document.body.dataset.sideMode = m;
+  document.body.classList.toggle('side-collapsed', S.sideCollapsed);
   const side = $id('side');
-  side.classList.toggle('collapsed', c);
+  if (side) side.classList.toggle('collapsed', S.sideCollapsed);
   const btn = $id('btnSideToggle');
   if (btn) {
-    const lab = btn.querySelector('span'); if (lab) lab.textContent = c ? t('side.show') : t('view.hideSide');
-    const u = btn.querySelector('use'); if (u) u.setAttribute('href', c ? '#i-side-off' : '#i-side');
-    btn.title = c ? t('side.show') : t('view.hideSide');
+    const lab = btn.querySelector('span'); if (lab) lab.textContent = S.sideCollapsed ? t('side.show') : t('view.hideSide');
+    const u = btn.querySelector('use'); if (u) u.setAttribute('href', S.sideCollapsed ? '#i-side-off' : '#i-side');
+    btn.title = S.sideCollapsed ? t('side.show') : t('view.hideSide');
   }
   const sb = $id('btnSide');
-  if (sb) sb.title = c ? t('side.expand') : t('side.fold');
+  if (sb) {
+    sb.classList.toggle('active', m === 'expanded');
+    const u = sb.querySelector('use');
+    if (u) u.setAttribute('href', m === 'hidden' ? '#i-side-off' : '#i-side');
+    sb.title = m === 'expanded' ? t('side.foldToMini') : (m === 'rail' ? t('side.hideCompletely') : t('side.expand'));
+  }
+  syncSideTabs();
+}
+function applySideCollapsed(c) {
+  applySideMode(c ? (S.sideMode === 'hidden' ? 'hidden' : 'rail') : 'expanded');
+}
+function applyDockPin(pinned) {
+  S.dockPinned = !!pinned;
+  LS.set('sr_dock_pin', S.dockPinned);
+  document.body.classList.toggle('dock-autohide', !S.dockPinned);
+  const dp = $id('dockPin');
+  if (dp) {
+    dp.classList.toggle('active', S.dockPinned);
+    const u = dp.querySelector('use');
+    if (u) u.setAttribute('href', S.dockPinned ? '#i-pin' : '#i-pin-off');
+  }
+  $id('setDockPinOn')?.classList.toggle('active', S.dockPinned);
+  $id('setDockPinOff')?.classList.toggle('active', !S.dockPinned);
 }
 /* ==================== 侧栏下半（R8a：最近十条＋中间可拖） ==================== */
 function applySideBottomH(h) {
@@ -2011,20 +2244,39 @@ function renderRecent() {
   const cnt = $id('recentCount');
   const list = S.recent.slice(0, 10);
   if (cnt) cnt.textContent = list.length ? t('side.countItems', { n: list.length }) : '';
-  if (!list.length) { box.innerHTML = '<div class="side-empty">' + t('side.recentEmpty') + '</div>'; return; }
+  if (!list.length) {
+    box.innerHTML = '<div class="side-empty">' + t('side.recentEmpty') + '</div>';
+    if (!S.cur) renderLaunchpadRecent();
+    return;
+  }
   list.forEach((abs) => {
+    const wrap = document.createElement('div');
+    wrap.className = 'side-recent-wrap';
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'side-recent';
     b.title = abs;
-    b.dataset.abs = abs; // R12c(e)：右键菜单定位用
+    b.dataset.abs = abs;
     const nm = document.createElement('span');
     nm.className = 'tab-name';
     nm.textContent = fileName(abs);
+    const dir = document.createElement('span');
+    dir.className = 'recent-dir';
+    dir.textContent = parentDirOf(abs) || abs;
     b.appendChild(nm);
+    b.appendChild(dir);
     b.addEventListener('click', () => openExternal(abs));
-    box.appendChild(b);
+    const rev = document.createElement('button');
+    rev.type = 'button';
+    rev.className = 'side-recent-reveal';
+    rev.title = t('file.revealFolder');
+    rev.innerHTML = '<svg class="ic sm"><use href="#i-folder-open"/></svg>';
+    rev.addEventListener('click', (e) => { e.stopPropagation(); revealInFolder(abs); });
+    wrap.appendChild(b);
+    wrap.appendChild(rev);
+    box.appendChild(wrap);
   });
+  if (!S.cur) renderLaunchpadRecent();
 }
 let vResizeDragging = false;
 function bindSideVResizer() {
@@ -2107,32 +2359,40 @@ function bindSideResizer() {
   resizer.addEventListener('mousedown', (e) => {
     if (side.classList.contains('collapsed')) return;
     resizeDragging = true;
+    side.classList.add('no-morph');
+    resizer.classList.add('dragging');
     document.body.style.cursor = 'col-resize';
     e.preventDefault();
   });
   window.addEventListener('mousemove', (e) => {
     if (!resizeDragging) return;
-    const w = Math.min(480, Math.max(160, e.clientX - side.getBoundingClientRect().left));
-    applySideWidth(Math.round(w / 10) * 10);
+    const w = Math.min(480, Math.max(180, e.clientX - side.getBoundingClientRect().left));
+    applySideWidth(Math.round(w / 8) * 8);
   });
   window.addEventListener('mouseup', () => {
-    if (resizeDragging) { resizeDragging = false; document.body.style.cursor = ''; }
+    if (resizeDragging) {
+      resizeDragging = false;
+      side.classList.remove('no-morph');
+      resizer.classList.remove('dragging');
+      document.body.style.cursor = '';
+    }
   });
 }
 
 /* ==================== 设置面板 ==================== */
 function applySettings() {
-  // 主题降级（scout T4）：切主题时若当前 palette 不属于该主题，回落到 gruvbox
+  // 主题降级：深色默认纯黑 obsidian，浅色默认中性白纸 neutral
   if (!PALETTES[S.theme] || !PALETTES[S.theme].includes(S.palette)) {
-    S.palette = 'gruvbox'; LS.set('sr_palette', 'gruvbox');
+    S.palette = S.theme === 'dark' ? 'obsidian' : 'neutral';
+    LS.set('sr_palette', S.palette);
   }
   document.documentElement.style.setProperty('--h1-size', S.h1Size + 'em');
   document.documentElement.style.setProperty('--body-size', S.bodySize + 'px');
   document.documentElement.style.setProperty('--code-size', S.codeSize + 'px');
   document.body.dataset.theme = S.theme;
+  document.body.dataset.palette = S.palette;
   document.documentElement.dataset.palette = S.palette;
   document.documentElement.dataset.theme = S.theme;
-  // R12b 字号预设回显：三按钮 active + 当前三围文字（滑条已删，三围只由预设写入）
   $id('setFontRead')?.classList.toggle('active', S.fontPreset === 'read');
   $id('setFontCode')?.classList.toggle('active', S.fontPreset === 'code');
   $id('setFontDemo')?.classList.toggle('active', S.fontPreset === 'demo');
@@ -2198,40 +2458,42 @@ function applyGlass(opaque) {
   if (!S.glass || typeof S.glass !== 'object') S.glass = migrateGlass(null);
   const on = opaque ? false : (S.glass.on !== false && !S.sysNoEffects);
   const num = (v, d, lo, hi) => { v = Number(v); if (!Number.isFinite(v)) v = d; return Math.min(hi, Math.max(lo, v)); };
-  // v1.8:浓度只有一路(conc),写 --glass;v1.9 起它控制**窗口底/铬层**,
-  // 正文板由 CSS 的 --reader-add 常量叠加(见 app.css 的 surface-reader)。
-  // 浮层/小板仍按 --glass-eff 走,不引入第二个滑条。
-  const conc = num(S.glass.conc, GLASS_CONC_DEFAULT, 1, 100);
-  const text = num(S.glass.text, 100, 70, 100);   // 文字整体透明度下限 70%(再低正文掉对比度)
+  const conc = num(S.glass.conc, GLASS_CONC_DEFAULT, 5, 92);
+  const text = num(S.glass.text, 100, 70, 100);
   const root = document.documentElement.style;
+  document.documentElement.dataset.glass = on ? 'on' : 'off';
+  document.body.dataset.glass = on ? 'on' : 'off';
   root.setProperty('--glass', (on ? glassSplit(conc).css : 100) + '%');
   root.setProperty('--text-opa', String(on ? text / 100 : 1));
-  // 文字晕强度:实色模式(玻璃关)不需要晕 —— 那里文字直接压在实色底上,晕只会显脏。
   const halo = num(S.glass.halo, HALO_DEFAULT, 0, 100);
   root.setProperty('--halo-k', String(on ? halo / 100 : 0));
-  // 面板控件回显（面板关闭时节点仍在，?. 守无）
+  // 整窗底色实时同步到 CSS 变量 --glass-tint（浅色主题且未自定义深色时默认跟随浅色底）
+  const tintShown = (typeof S.glass.tint === 'string' && /^#[0-9a-fA-F]{6}$/.test(S.glass.tint)) ? S.glass.tint : GLASS_TINT_DEFAULT;
+  if (S.theme === 'light' && tintShown.toLowerCase() === GLASS_TINT_DEFAULT) {
+    root.setProperty('--glass-tint', 'var(--bg)');
+  } else {
+    root.setProperty('--glass-tint', tintShown);
+  }
+  // 2 选 1 材质卡高亮（纯黑实色 solid vs 黑晶磨砂 acrylic）
+  const activeCard = on ? 'acrylic' : 'solid';
+  $qa('#matCardGrid .mat-card').forEach((card) => card.classList.toggle('active', card.dataset.mat === activeCard));
+  const fc = $id('frostControls');
+  if (fc) fc.classList.toggle('is-solid', !on);
   $id('setGlassOn')?.classList.toggle('active', on);
   $id('setGlassOff')?.classList.toggle('active', !on);
+  const mm = $id('setGlassMaterial'); if (mm) mm.value = on ? 'acrylic' : 'none';
   const hs = $id('setHalo'); if (hs) hs.value = String(halo);
   const hv = $id('valHalo'); if (hv) hv.textContent = (on ? halo : 0) + '%';
   const hg = $id('glassHaloVal'); if (hg) hg.textContent = (on ? halo : 0) + '%';
-  const mm = $id('setGlassMaterial'); if (mm) { const m = (typeof S.glass.material === 'string' ? S.glass.material : 'acrylic'); mm.value = (m === 'none' || m === 'acrylic' || m === 'mica') ? m : 'acrylic'; }
-  const tintShown = (typeof S.glass.tintDraft === 'string' && /^#[0-9a-fA-F]{6}$/.test(S.glass.tintDraft)) ? S.glass.tintDraft : ((typeof S.glass.tint === 'string' && /^#[0-9a-fA-F]{6}$/.test(S.glass.tint)) ? S.glass.tint : '#26282e');
   const ti = $id('setGlassTint'); if (ti) ti.value = tintShown;
   const tv = $id('valGlassTint'); if (tv) tv.textContent = tintShown;
   const am = (typeof S.glass.atmos === 'string' && ATMOS_PRESETS[S.glass.atmos]) ? S.glass.atmos : 'medium';
   $id('setAtmosWeak')?.classList.toggle('active', am === 'weak');
   $id('setAtmosMedium')?.classList.toggle('active', am === 'medium');
   $id('setAtmosStrong')?.classList.toggle('active', am === 'strong');
-  // 浓度拖动条回显(v1.8.16):拖条与三档预设写的是同一个 SSOT(S.glass.conc),回显也只此一处
   const cr = $id('setConc'); if (cr) cr.value = String(conc);
-  const cv = $id('valConc'); if (cv) cv.textContent = (on ? conc : 0) + '%';
+  const cv = $id('valConc'); if (cv) cv.textContent = (on ? conc : 100) + '%';
 }
-/* R2 材质 + 底色直驱后端：material（none/acrylic）+ tint。mica/aero 已删，旧值一律按 acrylic。
- * 非 Tauri 环境（invoke 为空）静默跳过。失焦重放在 boot 里（R3）；圆角是 R4 的事，本轮不碰。 */
-/* R3-诊断：玻璃事件环形日志。默认关闭（sr_glass_debug !== '1' 时零开销零落盘），
- * agent 自测时手动开，存在共享 localStorage（sr_glass_dbg，上限 60 条），正常实例与调试实例都能读。
- * 这是摆在明面上的诊断开关，不是隐蔽后门：无网络、无外发、关 flag 即停。 */
 function glassDbg(evt) {
   try {
     if (localStorage.getItem('sr_glass_debug') !== '1') return;
@@ -2243,21 +2505,16 @@ function glassDbg(evt) {
     localStorage.setItem('sr_glass_dbg', JSON.stringify(a));
   } catch { /* 存储不可用则静默跳过 */ }
 }
-/* R12b 材质 + 底色直驱后端：R12b 起总开关是真开关——on=false 时强制走直透(state 2)，不再是 CSS 假关。
- * tintOverride 专供取色预览（草稿不落盘，DWM 先看效果）；提交/取消走存档值重放。 */
+/* 2 选 1 材质后端直驱：纯黑实色 (on=false → none + CSS 100% 实色) / 黑晶磨砂 (on=true → acrylic) */
 async function applyGlassMaterial(force, tintOverride) {
   if (!invoke) return;
   const g = (S.glass && typeof S.glass === 'object') ? S.glass : {};
-  // 总开关关 / 系统禁用透明效果 = 真直透:无视存档材质,直接 paint_glass(false) 的 state 2 通道
-  let material = (g.on === false || S.sysNoEffects) ? 'none' : (typeof g.material === 'string' ? g.material : 'acrylic');
-  if (material !== 'none' && material !== 'acrylic' && material !== 'mica') material = 'acrylic';
+  const isFrost = g.on !== false && !S.sysNoEffects;
+  const material = isFrost ? 'acrylic' : 'none';
   const tintSrc = (typeof tintOverride === 'string' && /^#[0-9a-fA-F]{6}$/.test(tintOverride)) ? tintOverride : g.tint;
-  const tint = (typeof tintSrc === 'string' && /^#[0-9a-fA-F]{6}$/.test(tintSrc)) ? tintSrc : '#26282e';
+  const tint = (typeof tintSrc === 'string' && /^#[0-9a-fA-F]{6}$/.test(tintSrc)) ? tintSrc : GLASS_TINT_DEFAULT;
   const dark = S.theme !== 'light';
   const n = parseInt(tint.slice(1), 16);
-  // 连续映射：底色滑杆 1–100 → DWM alpha 1–255（磨砂霜跟着滑杆走，不透明↔透明一杆到底）；
-  // 直透通道渐变恒零，透明度全由页面层承担。开机/回焦重放带 force 穿透去重（DWM 丢状态自愈）。
-  // v1.8:DWM 只出模糊(alpha=1,pebrel 配方),浓度全在页面层 —— 见 glassSplit。
   const alpha = glassSplit(Number(g.conc) || GLASS_CONC_DEFAULT).dwm;
   try {
     await invoke('set_glass_material', { material, r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255, alpha, dark, force: !!force });
@@ -2271,40 +2528,55 @@ function renderPaletteSwatches() {
   const box = $id('paletteSwatches');
   if (!box) return;
   box.innerHTML = '';
+  const names = { obsidian: 'pal.obsidian', charcoal: 'pal.charcoal', gruvbox: 'pal.gruvbox', neutral: 'pal.neutral', paper: 'pal.paper' };
   (PALETTES[S.theme] || []).forEach((p) => {
-    const sw = document.createElement('div');
-    sw.className = 'swatch' + (S.palette === p ? ' active' : '');
-    sw.style.background = SWATCH_COLORS[p] || 'var(--accent)';
-    sw.title = p;
-    sw.onclick = () => { S.palette = p; LS.set('sr_palette', p); applySettings(); renderPaletteSwatches(); };
-    box.appendChild(sw);
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'swatch-card' + (S.palette === p ? ' active' : '');
+    const dot = document.createElement('span');
+    dot.className = 'swatch';
+    dot.style.background = SWATCH_COLORS[p] || 'var(--accent)';
+    const lbl = document.createElement('span');
+    lbl.textContent = t(names[p] || p);
+    card.appendChild(dot);
+    card.appendChild(lbl);
+    card.onclick = () => { S.palette = p; LS.set('sr_palette', p); applySettings(); renderPaletteSwatches(); };
+    box.appendChild(card);
   });
 }
-/* 单例面板路由：settings 与 glass 互斥，同一时间最多开一个；null 全关 */
-/* R12c(a)：settings 开/关同步 body.settings-open，阅读区显隐只此一处（根治双显，不逐行打补丁） */
-function showPanel(name) {
+/* Stitch v2.0 统一面板路由：设置与玻璃合一，点击「玻璃」直达玻璃与外观分区，彻底消除两套面板分裂 */
+function showPanel(name, focusSecId) {
   const sp = $id('settingsPanel');
-  const gp = $id('glassPanel');
-  document.body.classList.toggle('settings-open', name === 'settings');
-  if (name === 'settings') {
-    if (gp) gp.hidden = true;
+  const open = (name === 'settings' || name === 'glass');
+  document.body.classList.toggle('settings-open', open);
+  $id('btnSettings')?.classList.toggle('active', name === 'settings');
+  $id('btnGlass')?.classList.toggle('active', name === 'glass');
+  if (open) {
     closeDrawers();
-    if (sp) { sp.hidden = false; applySettings(); renderPaletteSwatches(); applyGlass(false); }
-  } else if (name === 'glass') {
-    if (sp) sp.hidden = true;
-    closeDrawers();
-    if (gp) { gp.hidden = false; applyGlass(false); }
+    if (sp) {
+      sp.hidden = false;
+      $id('btnSettings')?.classList.add('active');
+      $id('railSettings')?.classList.add('active');
+      applySettings();
+      renderPaletteSwatches();
+      applyGlass(false);
+      const targetId = focusSecId || (name === 'glass' ? 'sec-glass' : null);
+      if (targetId) {
+        $qa('#setNav .setpage-nav-item').forEach((x) => x.classList.toggle('active', x.dataset.target === targetId));
+        const sec = $id(targetId);
+        if (sec) sec.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      }
+    }
   } else {
     if (sp) sp.hidden = true;
-    if (gp) gp.hidden = true;
+    $id('btnSettings')?.classList.remove('active');
+    $id('railSettings')?.classList.remove('active');
   }
-  // 设置页现在是右侧抽屉:阅读区宽度变了 → 工具栏要重算溢出(它按 clientWidth 判定,只有 resize 才会自动重跑)
   if (typeof layoutToolbar === 'function') layoutToolbar();
 }
 function isPanelOpen() {
   const sp = $id('settingsPanel');
-  const gp = $id('glassPanel');
-  return !!((sp && !sp.hidden) || (gp && !gp.hidden));
+  return !!(sp && !sp.hidden);
 }
 /* 设置页内搜索：中英别名过滤 + 自动定位首个命中分区，清空即还原 */
 function filterSettings(q) {
@@ -2353,8 +2625,8 @@ function bindSettings() {
     const inp = $id('setSearch');
     if (inp) { inp.value = ''; filterSettings(''); inp.focus(); }
   });
-  $id('setThemeDark')?.addEventListener('click', () => { S.theme = 'dark'; LS.set('sr_theme', 'dark'); applySettings(); renderPaletteSwatches(); });
-  $id('setThemeLight')?.addEventListener('click', () => { S.theme = 'light'; LS.set('sr_theme', 'light'); applySettings(); renderPaletteSwatches(); });
+  $id('setThemeDark')?.addEventListener('click', () => { S.theme = 'dark'; LS.set('sr_theme', 'dark'); applySettings(); renderPaletteSwatches(); applyGlass(false); applyGlassMaterial(true); });
+  $id('setThemeLight')?.addEventListener('click', () => { S.theme = 'light'; LS.set('sr_theme', 'light'); applySettings(); renderPaletteSwatches(); applyGlass(false); applyGlassMaterial(true); });
   // R12b 字号预设：一点写三围并持久化（旧滑条已删，applySettings 只做回显）
   const applyFontPreset = (k) => {
     const p = FONT_PRESETS[k]; if (!p) return;
@@ -2393,45 +2665,63 @@ function bindSettings() {
     LS.set('sr_glass', persistGlass());
     applyGlass(false);
   });
-  // 底色取色：input 只写内存草稿 + 防抖后端预览；应用才落盘；取消丢草稿并按存档值重放后端
+  // Stitch v2.0 整窗底色取色：选即实时生效并持久化，告别啰嗦的「应用/取消」两步按钮
   let tintPreviewTimer = 0;
   $id('setGlassTint')?.addEventListener('input', (e) => {
     const v = String(e.target.value || '');
     if (!/^#[0-9a-fA-F]{6}$/.test(v)) return;
-    glassOn().tintDraft = v;
+    const g = glassOn();
+    g.tint = v;
+    delete g.tintDraft;
+    LS.set('sr_glass', persistGlass());
     applyGlass(false);
     clearTimeout(tintPreviewTimer);
-    tintPreviewTimer = setTimeout(() => { applyGlassMaterial(false, v); }, 150);
+    tintPreviewTimer = setTimeout(() => { applyGlassMaterial(true, v); }, 120);
   });
-  $id('btnTintApply')?.addEventListener('click', () => {
+  $id('btnTintReset')?.addEventListener('click', () => {
     const g = glassOn();
-    if (typeof g.tintDraft === 'string' && /^#[0-9a-fA-F]{6}$/.test(g.tintDraft)) g.tint = g.tintDraft;
+    g.tint = GLASS_TINT_DEFAULT;
     delete g.tintDraft;
     LS.set('sr_glass', persistGlass());
     applyGlass(false);
     applyGlassMaterial(true);
   });
-  $id('btnTintCancel')?.addEventListener('click', () => {
+  // 2 选 1 材质视觉大卡联动：纯黑实色 (solid) vs 黑晶磨砂 (acrylic)
+  $qa('#matCardGrid .mat-card').forEach((card) => card.addEventListener('click', () => {
+    const mat = card.dataset.mat;
     const g = glassOn();
-    delete g.tintDraft;
+    if (mat === 'solid') {
+      g.on = false;
+      g.material = 'none';
+    } else if (mat === 'acrylic') {
+      g.on = true;
+      g.material = 'acrylic';
+    } else {
+      return;
+    }
+    LS.set('sr_glass', persistGlass());
     applyGlass(false);
-    applyGlassMaterial(true); // 按已提交值重放，洗掉预览残留
-  });
-  // R2 材质下拉：切换即持久化并直驱后端；总开关关时切材质只记档不碰 DWM（开时重放生效）
-  // 拖动条只落 CSS 变量,不动 DWM → 不调 applyGlassMaterial(避免每帧打后端)
+    applyGlassMaterial(true);
+  }));
   $id('setHalo')?.addEventListener('input', (e) => {
     glassOn().halo = Math.min(100, Math.max(0, Number(e.target.value) || 0));
     LS.set('sr_glass', persistGlass());
     applyGlass(false);
   });
-  $id('setGlassMaterial')?.addEventListener('change', (e) => { glassOn().material = e.target.value; LS.set('sr_glass', persistGlass()); applyGlassMaterial(); });
-  // 玻璃独立面板：工具栏按钮经单例路由直达，与设置页互斥
-  $id('btnGlass')?.addEventListener('click', () => {
-    const gp = $id('glassPanel'); if (!gp) return;
-    showPanel(!gp.hidden ? null : 'glass');
+  $id('setGlassMaterial')?.addEventListener('change', (e) => {
+    const g = glassOn();
+    g.on = e.target.value === 'acrylic';
+    g.material = g.on ? 'acrylic' : 'none';
+    LS.set('sr_glass', persistGlass());
+    applyGlass(false);
+    applyGlassMaterial(true);
   });
-  $id('btnGlassClose')?.addEventListener('click', () => showPanel(null));
-  // 单一 Esc：关闭任一面板（设置/玻璃两者其一）
+  // 顶栏「玻璃」按钮直达统一设置工作台的「玻璃与外观」区
+  $id('btnGlass')?.addEventListener('click', () => {
+    const sp = $id('settingsPanel');
+    const alreadyGlass = sp && !sp.hidden && $id('btnGlass')?.classList.contains('active');
+    showPanel(alreadyGlass ? null : 'glass', 'sec-glass');
+  });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isPanelOpen()) showPanel(null); });
 }
 
@@ -2474,20 +2764,59 @@ async function pickOpenFile() {
 
 function wire() {
   $id('btnOpenFolder').addEventListener('click', onOpenFolder);
+  $id('sideEmptyOpenFolder')?.addEventListener('click', onOpenFolder);
   $id('btnOpenFile').addEventListener('click', pickOpenFile);
-  $id('btnTheme')?.addEventListener('click', () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; LS.set('sr_theme', S.theme); applySettings(); renderPaletteSwatches(); });
-  $id('btnTree').addEventListener('click', () => setView('tree'));
-  $id('btnToc').addEventListener('click', () => setView('toc'));
-  $id('btnMap')?.addEventListener('click', () => setView('map'));
+  $id('btnMenuRevealFolder')?.addEventListener('click', () => { closeDrawersSafe(); revealInFolder(); });
+  $id('btnMenuCopyPath')?.addEventListener('click', () => { closeDrawersSafe(); copyFilePath(); });
+  $id('btnMenuLoadParent')?.addEventListener('click', () => { closeDrawersSafe(); loadParentDirToSide(); });
+  $id('btnDocInfo')?.addEventListener('click', (e) => { e.stopPropagation(); openDrawer('docInfoPop', e.currentTarget); });
+  $id('dipReveal')?.addEventListener('click', () => { closeDrawersSafe(); revealInFolder(); });
+  $id('dipCopy')?.addEventListener('click', () => { closeDrawersSafe(); copyFilePath(); });
+  $id('dipLoadDir')?.addEventListener('click', () => { closeDrawersSafe(); loadParentDirToSide(); });
+  $qa('#shadowRail [data-rail-view]').forEach((b) => b.addEventListener('click', () => {
+    const v = b.dataset.railView;
+    if (!v) return;
+    setView(v);
+    applySideMode('expanded');
+  }));
+  $id('railReveal')?.addEventListener('click', () => revealInFolder());
+  $id('railEdit')?.addEventListener('click', () => { if (!S.cur) return; if (S.editing) saveEdit(); else enterEdit(); });
+  $id('railSettings')?.addEventListener('click', () => {
+    const p = $id('settingsPanel');
+    showPanel(p && !p.hidden ? null : 'settings');
+  });
+  $id('btnCollapseSide')?.addEventListener('click', () => applySideMode('rail'));
+  $id('btnHideSide')?.addEventListener('click', () => applySideMode('hidden'));
+  $id('btnHideRail')?.addEventListener('click', () => applySideMode('hidden'));
+  $qa('#sideTabs .side-tab').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.sideView) setView(b.dataset.sideView);
+  }));
+  $qa('#prismDock [data-dock-view]').forEach((b) => b.addEventListener('click', () => {
+    const v = b.dataset.dockView;
+    if (!v) return;
+    if (S.sideMode === 'expanded' && S.view === v) { applySideMode('rail'); return; }
+    setView(v);
+    applySideMode('expanded');
+  }));
+  $id('dockReveal')?.addEventListener('click', () => revealInFolder());
+  $id('dockCopyPath')?.addEventListener('click', () => copyFilePath());
+  $id('dockEdit')?.addEventListener('click', () => { if (!S.cur) return; if (S.editing) saveEdit(); else enterEdit(); });
+  $id('dockFind')?.addEventListener('click', () => { if (isFindOpen()) closeFind(); else openFind(); });
+  $id('dockFav')?.addEventListener('click', () => { if (S.cur) toggleFavorite(S.cur.abs); });
+  $id('dockPin')?.addEventListener('click', () => applyDockPin(!S.dockPinned));
+  $id('setDockPinOn')?.addEventListener('click', () => applyDockPin(true));
+  $id('setDockPinOff')?.addEventListener('click', () => applyDockPin(false));
+  $id('btnTheme')?.addEventListener('click', () => { S.theme = S.theme === 'dark' ? 'light' : 'dark'; LS.set('sr_theme', S.theme); applySettings(); renderPaletteSwatches(); applyGlass(false); applyGlassMaterial(true); });
+  $id('btnTree').addEventListener('click', () => { setView('tree'); applySideCollapsed(false); });
+  $id('btnToc').addEventListener('click', () => { setView('toc'); applySideCollapsed(false); });
+  $id('btnMap')?.addEventListener('click', () => { setView('map'); applySideCollapsed(false); });
   $id('btnBackToTree').addEventListener('click', () => setView('tree'));
   $id('btnFavDoc').addEventListener('click', () => { if (S.cur) toggleFavorite(S.cur.abs); });
   $id('btnRefresh')?.addEventListener('click', refreshCurrent);
-  // 编辑第二批入口(抽屉按钮 + 快捷键共用同一批函数)
   $id('btnNewDoc')?.addEventListener('click', () => { closeDrawersSafe(); newDoc(); });
   $id('btnSaveAs')?.addEventListener('click', () => { closeDrawersSafe(); saveAsDoc(); });
   $id('btnRenameDoc')?.addEventListener('click', () => { closeDrawersSafe(); renameDoc(); });
   $id('btnDeleteDoc')?.addEventListener('click', () => { closeDrawersSafe(); deleteDoc(); });
-  // 自研更新器:设置页手动检查(force 跳过节流)+ 启动后台静默检查
   $id('btnCheckUpdate')?.addEventListener('click', async () => {
     const m = await checkUpdate(true);
     if (m) { setUpdateBadge(true, m.version); await promptUpdate(m); }
@@ -2564,7 +2893,9 @@ function wire() {
     if (!abs) return;
     const fav = isFavorited(abs);
     showCtxMenu(e.clientX, e.clientY, [
-{ label: t('ctx.open'), fn: () => openInRoot(rel) },
+      { label: t('ctx.open'), fn: () => openInRoot(rel) },
+      { label: t('file.revealFolder'), fn: () => revealInFolder(abs) },
+      { label: t('file.copyPath'), fn: () => copyFilePath(abs) },
       { label: t('file.rename'), fn: () => { openInRoot(rel).then(() => renameDoc()); } },
       { label: t('ctx.delete'), fn: () => { openInRoot(rel).then(() => deleteDoc()); } },
       { label: t('ctx.newDoc'), fn: () => newDoc() },
@@ -2578,6 +2909,8 @@ function wire() {
     const abs = hitEl.dataset.abs;
     showCtxMenu(e.clientX, e.clientY, [
       { label: t('ctx.open'), fn: () => openExternal(abs) },
+      { label: t('file.revealFolder'), fn: () => revealInFolder(abs) },
+      { label: t('file.copyPath'), fn: () => copyFilePath(abs) },
       { label: t('ctx.unfav'), fn: () => { S.favorites = S.favorites.filter((f) => f !== abs); LS.set('sr_favorites', S.favorites); refreshFavDocBtn(); renderDocDrawer(); } },
     ]);
   });
@@ -2588,6 +2921,9 @@ function wire() {
     const abs = hitEl.dataset.abs;
     showCtxMenu(e.clientX, e.clientY, [
       { label: t('ctx.open'), fn: () => openExternal(abs) },
+      { label: t('file.revealFolder'), fn: () => revealInFolder(abs) },
+      { label: t('file.copyPath'), fn: () => copyFilePath(abs) },
+      { label: t('file.loadParent'), fn: () => loadParentDirToSide(abs) },
       { label: t('ctx.forget'), fn: () => { S.recent = S.recent.filter((r) => r !== abs); LS.set('sr_recent', S.recent); renderRecent(); renderDocDrawer(); } },
     ]);
   });
@@ -2608,8 +2944,11 @@ function wire() {
     const k = e.key.toLowerCase();
     if (k === 'w') { e.preventDefault(); if (S.activeKey) closeTab(S.activeKey); }
     else if (k === 'tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); }
-    else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newDoc(); }             // 新建文档
-    else if (k === 's' && e.shiftKey) { e.preventDefault(); saveAsDoc(); }           // 另存为(编辑态的 Ctrl+S 在 editor 上处理)
+    else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newDoc(); }
+    else if (k === 'o' && !e.shiftKey) { e.preventDefault(); pickOpenFile(); }
+    else if (k === 'o' && e.shiftKey) { e.preventDefault(); onOpenFolder(); }
+    else if (k === 'r' && e.shiftKey) { e.preventDefault(); revealInFolder(); }
+    else if (k === 's' && e.shiftKey) { e.preventDefault(); saveAsDoc(); }
   });
   // F2 重命名 / Delete 删除(只在非编辑态生效:编辑框里的 F2、Delete 是文本操作)
   document.addEventListener('keydown', (e) => {
@@ -2660,20 +2999,32 @@ async function boot() {
     const sv = $id('settingsVer');
     if (sv) sv.textContent = v ? 'TMMD v' + v : 'TMMD';
   } catch { /* 非 Tauri 环境 */ }
+  if (!LS.get('sr_v2_acrylic_migrated', null)) {
+    LS.set('sr_v2_acrylic_migrated', 1);
+    if (S.theme === 'dark' && (S.palette === 'gruvbox' || S.palette === 'charcoal')) {
+      S.palette = 'obsidian';
+      LS.set('sr_palette', 'obsidian');
+    }
+    if (S.glass && (S.glass.tint === '#26282e' || !S.glass.tint)) {
+      S.glass.tint = GLASS_TINT_DEFAULT;
+      if (S.glass.conc === 40) S.glass.conc = GLASS_CONC_DEFAULT;
+      LS.set('sr_glass', persistGlass());
+    }
+  }
+  if (S.glass && S.glass.on !== false && S.glass.material !== 'acrylic') {
+    S.glass.material = 'acrylic';
+    LS.set('sr_glass', persistGlass());
+  }
   applySettings();
   renderPaletteSwatches();
   applySideWidth(S.sideW);
-  applySideCollapsed(S.sideCollapsed);
+  applySideMode(S.sideMode);
   applySideCompact(!!S.sideCompact);
+  applyDockPin(S.dockPinned);
   autoFoldSide();
   applySideBottomH(S.sideBottomH);
   renderRecent();
   applyToolbarMode();
-  // R12c(d)：纯图标模式一次性引导（sr_tb_guide_seen 落盘，一生一次；延迟 1.2s 避开开机 toast 拥挤）
-  if (!LS.get('sr_tb_guide_seen', null)) {
-    LS.set('sr_tb_guide_seen', 1);
-    if (S.toolbarMode === 'icon') setTimeout(() => toast(t('toast.iconModeHint')), 1200);
-  }
   refreshFileAssoc();
   wire();
   initV17();   // v1.7:排版/增强/i18n/查找/搜索/导出/系统回落/文件监听
@@ -3111,6 +3462,55 @@ const I18N = {
   'assoc.unknown': ['未知', 'Unknown', '不明'],
   'assoc.unreadable': ['读不到', 'Unreadable', '読み取れません'],
   'new.defaultName': ['未命名.md', 'untitled.md', '無題.md'],
+  /* ═══════════ Stitch v2.0 外观重构与定位文件夹补齐 ═══════════ */
+  'settings.studioTitle': ['外观与设置', 'Appearance & Settings', '外観と設定'],
+  'nav.glassAppear': ['玻璃与外观', 'Glass & Look', 'ガラスと外観'],
+  's.glass.atmosDesc': ['快速切换三档通透程度，或拖动下方浓度滑块微调', 'Pick a translucency preset or fine-tune with the density slider below', '3 段階の透過プリセット、または下の濃度スライダーで微調整'],
+  's.halo.inlineDesc': ['为透明背景上的文字增加柔和局部对比，亮壁纸也清晰可读', 'Adds subtle local contrast behind text so it stays crisp over bright wallpapers', '透過背景の文字に柔らかなコントラストを付け、明るい壁紙でもくっきり読めます'],
+  's.glass.tintDesc': ['选色后实时生效并自动保存', 'Updates live and saves automatically when you pick a color', '選択すると即座に反映され、自動保存されます'],
+  'glass.resetTint': ['默认', 'Reset', '初期値'],
+  'pal.obsidian': ['纯黑亚克力', 'Obsidian Acrylic', '黒アクリル'],
+  'pal.charcoal': ['烟熏灰', 'Smoked Slate', 'スモーク'],
+  'pal.gruvbox': ['Gruvbox', 'Gruvbox', 'Gruvbox'],
+  'pal.neutral': ['纯净白纸', 'Neutral Frost', '純白紙'],
+  'pal.paper': ['暖纸浅', 'Warm Paper', 'ウォーム紙'],
+  'side.tabFiles': ['文件', 'Files', 'ファイル'],
+  'side.tabToc': ['大纲', 'Outline', '目次'],
+  'side.tabMap': ['导读', 'Map', 'マップ'],
+  'side.tabSearch': ['搜索', 'Search', '検索'],
+  'side.foldToRail': ['收起侧栏到贴边细轨', 'Collapse to edge rail', '左端レールに収納'],
+  'rail.aria': ['快捷工具轨', 'Edge tool rail', 'ツールレール'],
+  'dock.aria': ['悬浮工具岛', 'Floating dock', 'フローティングドック'],
+  'dock.pinTip': ['切换悬浮岛常显 / 自动隐身', 'Toggle dock pinned / auto-hide', 'ドックの固定 / 自動非表示を切替'],
+  'dock.pinned': ['常显', 'Pinned', '常時表示'],
+  'dock.autoHide': ['自动隐身', 'Auto-hide', '自動非表示'],
+  's.read.dockPin': ['底部悬浮岛', 'Bottom floating dock', '下部フローティングドック'],
+  's.read.dockPinDesc': ['固定常显，或阅读时自动隐身、鼠标滑到底缘浮起', 'Keep always visible, or auto-hide while reading and reveal at bottom edge', '常時表示にするか、閲覧中は隠して下端ホバーで表示します'],
+  'docpill.tip': ['文件位置与信息', 'File location & info', 'ファイルの場所と情報'],
+  'file.revealFolder': ['打开所在文件夹', 'Reveal in Folder', 'フォルダを開く'],
+  'file.copyPath': ['复制文件路径', 'Copy File Path', 'パスをコピー'],
+  'file.loadParent': ['载入所在目录到侧栏', 'Load Folder in Sidebar', '親フォルダをサイドバーに読込'],
+  'docbar.reveal': ['打开所在文件夹', 'Reveal Folder', 'フォルダを開く'],
+  'docbar.revealTip': ['在资源管理器中定位当前文件', 'Reveal current file in Explorer', 'エクスプローラーで現在のファイルを表示'],
+  'docbar.copy': ['复制路径', 'Copy Path', 'パスをコピー'],
+  'docbar.loadDir': ['载入目录', 'Load Folder', 'フォルダ読込'],
+  'docbar.folderShort': ['定位', 'Folder', '場所'],
+  'status.ready': ['就绪', 'Ready', '準備完了'],
+  'status.words': ['{n} 字', '{n} words', '{n} 文字'],
+  'status.readMin': ['约 {n} 分钟阅读', '~{n} min read', '約 {n} 分'],
+  's.keys.reveal': ['在资源管理器中定位当前文档所在文件夹', 'Reveal the current file in Explorer', 'エクスプローラーで現在のファイルを表示'],
+  's.keys.open': ['打开文件 / 打开文件夹', 'Open file / Open folder', 'ファイルを開く / フォルダを開く'],
+  'toast.revealFail': ['定位文件夹失败:', 'Could not reveal folder: ', 'フォルダを開けませんでした: '],
+  'toast.pathCopied': ['已复制文件路径', 'File path copied', 'ファイルパスをコピーしました'],
+  'toast.dirLoaded': ['已载入目录：{name}', 'Loaded folder: {name}', 'フォルダを読み込みました: {name}'],
+  'edfind.repPh': ['替换为…', 'Replace with…', '置換後…'],
+  'glass.matSolid': ['纯黑实色', 'Solid Black', 'ソリッド黒'],
+  'glass.matSolidSub': ['完全不透明 · 极致专注', 'Fully opaque · Zero bleed', '完全不透明・集中'],
+  'glass.matFrost': ['黑晶磨砂', 'Frosted Acrylic', '黒フロスト'],
+  'glass.matFrostSub': ['通透模糊 · 浓度可调', 'Translucent blur · Tunable', '透過ブラー・濃度調整'],
+  'side.cycleTip': ['切换左侧栏（展开 / 迷你悬浮 / 彻底隐藏）', 'Cycle sidebar (Expanded / Floating Rail / Hidden)', 'サイドバー切替（展開 / ミニ / 非表示）'],
+  'side.foldToMini': ['收为迷你悬浮岛', 'Fold to floating rail', 'ミニ浮遊バーへ収納'],
+  'side.hideCompletely': ['彻底隐藏左侧栏', 'Hide sidebar completely', 'サイドバーを完全非表示'],
 };
 /* v1.8.17 声明式接线:HTML 上挂钩子,取代"按位置贴"的 I18N_TARGETS
  *   data-i18n          文本(元素里带 <svg> 图标则保留图标,文本接在后面)
@@ -3176,16 +3576,19 @@ function refreshDynI18n() {
   renderRecent();
   renderDocDrawer();
   renderSide();
-  applySideCollapsed(!!S.sideCollapsed);
+  renderPaletteSwatches();
+  renderDocBar();
+  renderStatusBar();
+  applySideMode(S.sideMode);
   refreshFavDocBtn();
   const fp = $id('valFontPreset');
   if (fp) {
     const pk = { read: 's.read.presetRead', code: 's.read.presetCode', demo: 's.read.presetDemo' }[S.fontPreset] || 's.read.presetRead';
     fp.textContent = t('s.read.presetDesc', { p: t(pk), h: S.h1Size.toFixed(2), b: S.bodySize, c: S.codeSize });
   }
-  updateMapHighlight();   // 内部自带 S.view!=='map' 早退;"第 N/M 章"是现算文案,得跟着语言重刷
-  applyTypography();      // valMeasure 的「全宽」/「34em」也是现算文案
-  if (updLast) setUpdateStatus(t(updLast.key, updLast.vars));   // 更新器那行读数也是现算的
+  updateMapHighlight();
+  applyTypography();
+  if (updLast) setUpdateStatus(t(updLast.key, updLast.vars));
   refreshFileAssoc();
 }
 function setLang(l) {

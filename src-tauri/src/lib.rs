@@ -1854,6 +1854,48 @@ fn open_any(path: String) -> Result<(), String> {
     }
 }
 
+/// 在系统文件管理器中定位并高亮显示目标文件，若目标本身为目录则直接打开该目录。
+/// 不经 cmd.exe，避免命令行二次解析注入风险；去除 Windows `\\?\` 扩展前缀防止 explorer.exe 拒认。
+#[tauri::command]
+fn reveal_in_folder(path: String) -> Result<(), String> {
+    let target = path.trim();
+    if target.is_empty() {
+        return Err("打开失败:路径为空".into());
+    }
+    let p = Path::new(target);
+    if !p.exists() {
+        return Err(format!("打开失败:路径不存在: {target}"));
+    }
+    let resolved = p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut clean = resolved.to_string_lossy().into_owned();
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(rest) = clean.strip_prefix(r"\\?\UNC\") {
+            clean = format!(r"\\{rest}");
+        } else if let Some(rest) = clean.strip_prefix(r"\\?\") {
+            clean = rest.to_string();
+        }
+        clean = clean.replace('/', "\\");
+        if clean.contains('"') {
+            return Err("路径非法".into());
+        }
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("explorer.exe");
+        if resolved.is_dir() {
+            cmd.arg(&clean);
+        } else {
+            cmd.raw_arg(format!("/select,\"{clean}\""));
+        }
+        cmd.spawn().map_err(|e| format!("打开失败: {e}"))?;
+        return Ok(());
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = clean;
+        Err("仅 Windows 支持".to_string())
+    }
+}
+
 // ───────────────────────── 自研更新器(2026-10-25,用户定调) ─────────────────────────
 // 要求原话:"自动更新要自研版本,要在程序内部能自己更新"(不跳浏览器、不装别人的更新框架)。
 // 信任链:HTTPS + 清单里的 SHA-256(下载后强校验,不符即删)+ URL 必须落在受信任前缀内。
@@ -2704,6 +2746,7 @@ pub fn run() {
             search_library,
             export_file,
             open_any,
+            reveal_in_folder,
             set_lang
         ])
         .run(tauri::generate_context!())
