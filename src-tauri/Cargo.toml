@@ -1,6 +1,6 @@
 [package]
 name = "tmmd"
-version = "2.0.0"
+version = "2.1.0"
 description = "TMMD transparent Markdown reader desktop"
 authors = ["Sai"]
 edition = "2021"

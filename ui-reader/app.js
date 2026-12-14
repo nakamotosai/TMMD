@@ -18,7 +18,7 @@ const wview = (__tauri && __tauri.webview && __tauri.webview.getCurrentWebview) 
 /* ---- 全局状态 ---- */
 const LS = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch { return d; } },
-  set(k, v) { localStorage.setItem(k, JSON.stringify(v)); },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
   str(k, v) { try { localStorage.setItem(k, String(v)); } catch {} },
   del(k) { try { localStorage.removeItem(k); } catch {} },
   raw(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -75,14 +75,14 @@ function migrateGlass(g) {
     ? 100 * (1 - (1 - num(g.base) / 100) * (1 - num(g.reader) / 100)) : NaN;
   const savedConc = Number.isFinite(num(g.conc)) ? num(g.conc)
     : (isLegacyDefault ? ATMOS_PRESETS.medium.conc : eff);
-  if (Number.isFinite(savedConc)) out.conc = Math.round(Math.min(100, Math.max(1, savedConc)));
+  if (Number.isFinite(savedConc)) out.conc = Math.round(Math.min(92, Math.max(5, savedConc)));
   const avg = (num(g.chrome) + num(g.reader) + num(g.pop)) / 3;
   out.atmos = Number.isFinite(out.conc)
     ? atmosOf(out.conc)
     : (Number.isFinite(avg) ? (avg >= 45 ? 'strong' : avg <= 18 ? 'weak' : 'medium') : 'medium');
   Object.assign(out, ATMOS_PRESETS[out.atmos]);
   // 用户存过自定义浓度时保留它(氛围档只负责回显高亮)
-  if (Number.isFinite(savedConc)) out.conc = Math.round(Math.min(100, Math.max(1, savedConc)));
+  if (Number.isFinite(savedConc)) out.conc = Math.round(Math.min(92, Math.max(5, savedConc)));
   return out;
 }
 // R12b 存档净化：tintDraft 是内存草稿，永不落盘（误点可取消的根基）
@@ -107,6 +107,7 @@ const S = {
   roots: LS.get('sr_roots', []),
   recent: LS.get('sr_recent', []),
   favorites: LS.get('sr_favorites', []),
+  pageStyle: LS.get('sr_page_style', 'studio') === 'classic' ? 'classic' : 'studio',
   theme: LS.get('sr_theme', 'dark'),
   palette: LS.get('sr_palette', 'obsidian'),
   h1Size: LS.get('sr_h1', 1.75),
@@ -399,11 +400,21 @@ function buildToc(root) {
 }
 /** 站内锚点跳转:只滚阅读容器(不触发 WebView2 的 hash 导航,那会改写 location 并可能重载页面) */
 function jumpToAnchor(id) {
-  const rd = $id('reader');
-  const el = document.getElementById(id);
+  const rd = $id('readerInner');
+  if (S.editing) {
+    const h = S.toc.find(v => v.id === id);
+    if (!h) return false;
+    const ed = $id('editor');
+    const pos = ed.value.indexOf(h.text);
+    if (pos < 0) return false;
+    if (editLayout === 'preview') setEditLayout('source');
+    ed.focus(); ed.setSelectionRange(pos, pos + h.text.length); typewriterFollow(true);
+    return true;
+  }
+  const el = rd.querySelector('#' + CSS.escape(id));
   if (!rd || !el) return false;
   const top = rd.scrollTop + (el.getBoundingClientRect().top - rd.getBoundingClientRect().top) - 12;
-  try { rd.scrollTo({ top: Math.max(0, top), behavior: 'smooth' }); } catch { rd.scrollTop = Math.max(0, top); }
+  rd.scrollTo({ top: Math.max(0, top), behavior: scrollBehavior() });
   el.classList.add('anchor-flash');
   setTimeout(() => el.classList.remove('anchor-flash'), 1200);
   return true;
@@ -428,7 +439,7 @@ function wireReaderLinks() {
   if (!inner || inner.dataset.linksWired === '1') return;
   inner.dataset.linksWired = '1';
   inner.addEventListener('click', (e) => {
-    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (e.button !== 0) return;
     const a = e.target.closest ? e.target.closest('a[href]') : null;
     if (!a) return;
     const href = a.getAttribute('href') || '';
@@ -447,17 +458,17 @@ function wireReaderLinks() {
 /* v1.9:宽表进自己的横向槽(见 app.css .md-table-wrap)。marked 直接吐 <table>,
  * 这里只包一层 div,不改 DOM 语义;已有槽则跳过(重复渲染安全)。 */
 function wrapTables(root) {
-  for (const t of [...root.querySelectorAll('table')]) {
-    if (!t.parentElement || t.parentElement.classList.contains('md-table-wrap')) continue;
+  for (const table of [...root.querySelectorAll('table')]) {
+    if (!table.parentElement || table.parentElement.classList.contains('md-table-wrap')) continue;
     const w = document.createElement('div');
-    w.className = 'md-table-wrap';
-    t.parentNode.insertBefore(w, t);
-    w.appendChild(t);
+    w.className = 'md-table-wrap'; w.tabIndex = 0;
+    w.setAttribute('role', 'region'); w.setAttribute('aria-label', t('w.table'));
+    table.parentNode.insertBefore(w, table);
+    w.appendChild(table);
   }
 }
 
-function renderMarkdown(md, absParam) {
-  const inner = $id('readerInner');
+function createArticle(md, absParam) {
   const body = document.createElement('div');
   body.className = 'markdown-body';
   CURRENT_ABS = absParam || null;
@@ -466,40 +477,79 @@ function renderMarkdown(md, absParam) {
   const src0 = String(md == null ? '' : md).replace(/^\uFEFF+/, '');
   const src1 = preprocessFootnotes(src0.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''));
   const math = preprocessMath(src1);
-  body.innerHTML = marked.parse(math.src);
-  CURRENT_ABS = null;
+  try { body.innerHTML = marked.parse(math.src); }
+  finally { CURRENT_ABS = null; }
   sanitize(body);
   wrapTables(body);
   highlightCode(body);
   fixMediaSrc(body);
   enhanceCodeBlocks(body);   // v1.7:代码块复制按钮 + 行号(必须在 highlightCode 之后)
   wireImgFallback(body);
-  S.toc = buildToc(body);    // v1.9.3:必须在 renderMath 之前(KaTeX 会往标题里插 span,污染 textContent)
+  const toc = buildToc(body);
   renderMath(body, math.items);
+  return { body, toc, src0 };
+}
+function renderMarkdown(md, absParam) {
+  const inner = $id('readerInner');
+  const { body, toc, src0 } = createArticle(md, absParam);
+  S.toc = toc;
+  if (isFindOpen() || S.find.hits.length) closeFind();
   inner.innerHTML = '';
   inner.appendChild(body);
   wireReaderLinks();
   const name = absParam ? absParam.split(/[\\/]/).pop() : '';
   document.title = name ? name + ' · TMMD' : t('app.title');
-  const top = Number(LS.raw('sr_scr_' + absParam) || 0);
-  const rd = $id('reader');
-  rd.scrollTop = 0; // 容器复用：先清旧文件滚动残留，防切换 md 后新文件停在底部
-  if (absParam && top > 0) {
-    const max = rd.scrollHeight - rd.clientHeight;
-    if (top > max) {
-      LS.del('sr_scr_' + absParam);
-    } else {
-      rd.scrollTop = top;
-    }
+  const top = Math.max(0, Number(LS.raw('sr_scr_' + absParam)) || 0);
+  const rd = inner;
+  rd.scrollTop = top;
+  const anchored = rd.scrollTop;
+  const restore = () => {
+    if (body.parentNode !== inner || S.editing) return;
+    if (top > 0 && Math.abs(rd.scrollTop - anchored) < 1) rd.scrollTop = top;
+    updateProgress(); syncReaderFade(); highlightCurrentToc();
+  };
+  requestAnimationFrame(restore);
+  if (top > 0) {
+    const waiting = [...body.querySelectorAll('img')].map(im => im.decode?.().catch(() => {}));
+    Promise.allSettled([document.fonts.ready, ...waiting]).then(restore);
   }
+  renderChapterRail();
   refreshFavDocBtn();
   renderDocBar();
   renderStatusBar(src0);
   if (S.view === 'toc' || S.view === 'map') renderSide();
 }
 
+// Anchor a block and its in-block offset, not an arbitrary pixel in a different layout.
+// Binary search avoids walking the full document on every sidebar change.
+function visibleParagraph() {
+  const rd = $id('readerInner'), article = rd?.firstElementChild;
+  if (!S.cur || S.editing || rd.hidden || rd.scrollTop < 2 || !article?.matches('.markdown-body')) return null;
+  const top = rd.getBoundingClientRect().top + 24;
+  const blocks = article.children;
+  let lo = 0, hi = blocks.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (blocks[mid].getBoundingClientRect().bottom < top) lo = mid + 1;
+    else hi = mid;
+  }
+  const node = blocks[lo];
+  if (!node) return null;
+  const rect = node.getBoundingClientRect();
+  return { node, dy: rect.top - top, height: rect.height, atEnd: rd.scrollHeight - rd.scrollTop - rd.clientHeight < 2 };
+}
+function restoreParagraph(anchor) {
+  const rd = $id('readerInner');
+  if (!anchor || S.editing || !rd.contains(anchor.node)) return;
+  const { node, dy, height, atEnd } = anchor;
+  const rect = node.getBoundingClientRect();
+  const shift = dy < 0 && height > 0 ? dy * rect.height / height : dy;
+  if (atEnd) rd.scrollTop = rd.scrollHeight;
+  else rd.scrollTop += rect.top - rd.getBoundingClientRect().top - 24 - shift;
+  updateProgress(); syncReaderFade();
+}
 function rememberScroll() {
-  if (S.cur && S.cur.abs) LS.str('sr_scr_' + S.cur.abs, $id('reader').scrollTop);
+  if (S.cur && S.cur.abs && !S.editing && !$id('readerInner').hidden) LS.str('sr_scr_' + S.cur.abs, $id('readerInner').scrollTop);
 }
 
 /* ==================== v1.9 阅读区边缘渐隐 ====================
@@ -537,7 +587,7 @@ function buildReaderMask(topOn, bottomOn) {
   return 'linear-gradient(to bottom, ' + stops.join(', ') + ')';
 }
 function syncReaderFade() {
-  const rd = $id('reader');
+  const rd = $id('readerInner');
   if (!rd) return;
   const max = Math.max(0, rd.scrollHeight - rd.clientHeight);
   const topOn = max > 0 && rd.scrollTop > 1;
@@ -549,14 +599,13 @@ function syncReaderFade() {
   readerFade.mask = mask;
 }
 function initReaderFade() {
-  const rd = $id('reader');
+  const rd = $id('readerInner');
   if (!rd) return;
   rd.addEventListener('scroll', syncReaderFade, { passive: true });
   if (typeof ResizeObserver === 'function') {
     const ro = new ResizeObserver(() => syncReaderFade());
     ro.observe(rd);
-    const inner = $id('readerInner');
-    if (inner) ro.observe(inner);
+    ro.observe($id('reader'));
   }
   syncReaderFade();
 }
@@ -564,11 +613,43 @@ function initReaderFade() {
 /* ==================== 刷新 / 编辑 ==================== */
 /* 离开编辑态前的守卫:2026-10-25 起走三选弹窗(保存 / 不保存 / 取消),
  * 不再是 window.confirm 的"只有放弃"。返回 true 表示可以继续。 */
+let exiting = false;
+let pendingFiles = 0;
+const activeTab = () => S.cur && getTab(S.cur.abs);
+const current = tab => !!tab && activeTab() === tab;
+const versionOf = tab => tab?.draftVersion || 0;
+const textOf = tab => current(tab) && S.editing ? $id('editor').value : (tab.draft ?? tab.raw);
+const dirtyTab = tab => current(tab) ? S.editing && S.editDirty : !!tab.editDirty;
+const normText = value => String(value ?? '').replace(/\r\n?/g, '\n');
+function busy() { toast(t('w.busy')); return false; }
+function changed() { toast(t('w.changed')); return false; }
+async function readDocument(tab) {
+  const data = tab.relPos && tab.rootPath
+    ? await invoke('read_text', { root: tab.rootPath, rel: tab.relPos, snapshot: true })
+    : await invoke('open_path', { path: tab.abs, snapshot: true });
+  if (typeof data === 'string') return { raw: data, revision: null, format: null };
+  if (!data || typeof data.raw !== 'string') throw Error('DOC_MISSING');
+  return data;
+}
+function setSnapshot(tab, snap) {
+  if (tab.revision !== snap.revision || tab.raw !== snap.raw) tab.hist = null;
+  Object.assign(tab, { raw: snap.raw, format: snap.format, revision: snap.revision, stale: false });
+  tab.readSeq = (tab.readSeq || 0) + 1;
+}
+function discardDraft(tab) {
+  tab.draft = null; tab.editing = false; tab.editDirty = false; tab.hist = null; tab.caret = tab.editScroll = 0;
+  if (current(tab)) { S.editDirty = false; leaveEdit(); }
+}
 async function confirmLeaveEdit() {
-  if (!(S.editing && S.editDirty)) return true;
-  const a = await askUnsaved();
-  if (a === 'save') return await saveEdit();
-  return a === 'discard';
+  const tab = activeTab(), before = versionOf(tab);
+  if (tab?.saving || tab?.mutating) return busy();
+  if (!S.editing || !S.editDirty) return true;
+  const choice = await askUnsaved(null, tab);
+  if (!current(tab) || before !== versionOf(tab)) return false;
+  if (choice === 'save') return await saveEdit();
+  if (choice !== 'discard') return false;
+  discardDraft(tab);
+  return true;
 }
 /* 编辑态按钮的文案:既要跟状态走,也要跟语言走 —— leaveEdit/enterEdit/语言切换共用一个出口 */
 function syncEditBtn() {
@@ -579,20 +660,24 @@ function syncEditBtn() {
       if (lab) lab.textContent = compact ? t('unsaved.save') : t('edit.save');
       if (u) u.setAttribute('href', '#i-save');
       b.title = t('edit.saveTip');
-      b.classList.add('active');
+      b.setAttribute('aria-label', t('edit.save')); b.classList.add('active');
     } else {
       if (lab) lab.textContent = compact ? t('menu.edit') : t('edit.edit');
       if (u) u.setAttribute('href', '#i-edit');
       b.title = t('edit.enterTip');
-      b.classList.remove('active');
+      b.setAttribute('aria-label', t('edit.edit')); b.classList.remove('active');
     }
   };
   applyTo($id('btnEdit'), false);
   applyTo($id('dockEdit'), true);
   applyTo($id('railEdit'), true);
+  document.body.classList.toggle('writing', S.editing);
+  syncWorkspace();
 }
 function leaveEdit() {
   if (!S.editing) return;
+  clearTimeout(previewTimer);
+  closeEditFind();
   S.editing = false;
   S.editDirty = false;
   const ed = $id('editor');
@@ -605,10 +690,12 @@ function leaveEdit() {
 }
 function enterEdit() {
   if (!S.cur) return toast(t('toast.noDoc'));
+  if (exiting || S.editing || S.cur.mutating) return;
+  if (isFindOpen()) closeFind();
   rememberScroll();
   const ed = $id('editor');
   if (!ed) return;
-  ed.value = S.cur.raw != null ? S.cur.raw : '';
+  ed.value = S.cur.draft ?? S.cur.raw ?? '';
   // 撤销栈按标签隔离:切回来时恢复该标签自己的历史(此前是全局单例,切标签即全丢)
   const tb = getTab(S.cur.abs);
   const h = (tb && tb.hist && Array.isArray(tb.hist.undo)) ? tb.hist : null;
@@ -616,22 +703,36 @@ function enterEdit() {
   editHist.redo = h ? h.redo.slice() : [];
   lastHistT = 0;
   prevEditValue = ed.value;
+  const caret = Math.min(tb?.caret ?? 0, ed.value.length);
+  ed.setSelectionRange(caret, caret);
   ed.hidden = false;
   $id('readerInner').hidden = true;
   S.editing = true;
-  S.editDirty = false;
+  S.editDirty = S.cur.editDirty = ed.value !== normText(S.cur.raw);
+  S.cur.editing = true;
+  S.cur.draft = ed.value;
+  setEditLayout(defaultEditLayout());
   const b = $id('btnEdit');
   if (b) syncEditBtn();
   syncHistBtns();
-  ed.focus();
+  ed.focus({ preventScroll: true });
+  ed.scrollTop = tb?.editScroll || 0;
 }
-function pushUndo(v) {
-  const now = Date.now();
-  if (editHist.undo.length && now - lastHistT < 500) editHist.undo[editHist.undo.length - 1] = v;
-  else editHist.undo.push(v);
-  // 上限:每步是整文快照,长文档不设限会越堆越大(2026-10-25 加)
-  while (editHist.undo.length > UNDO_MAX) editHist.undo.shift();
-  lastHistT = now;
+let lastHistType = '', lastHistCaret = -1;
+function pushUndo(v, type = 'command') {
+  const now = Date.now(), ed = $id('editor');
+  const grouped = (type === 'insertText' || type.startsWith('deleteContent') || type === 'insertCompositionText') &&
+    type === lastHistType && now - lastHistT < 500 &&
+    (type === 'insertCompositionText' || lastHistCaret === ed.selectionStart - (type === 'deleteContentForward' ? 0 : ed.value.length - v.length));
+  if (!grouped || !editHist.undo.length) editHist.undo.push(v);
+  let total = 0;
+  for (let i = editHist.undo.length - 1; i >= 0; i--) {
+    total += editHist.undo[i].length;
+    if (i < editHist.undo.length - 1 && (total > 8 * 1024 * 1024 || editHist.undo.length - i > UNDO_MAX)) {
+      editHist.undo.splice(0, i + 1); break;
+    }
+  }
+  lastHistT = now; lastHistType = type; lastHistCaret = ed.selectionStart;
   editHist.redo.length = 0;
   syncHistBtns();
 }
@@ -640,10 +741,13 @@ function stashHist() {
   const tb = getTab(S.activeKey);
   if (!tb) return;
   tb.hist = { undo: editHist.undo.slice(), redo: editHist.redo.slice() };
+  tb.caret = $id('editor').selectionStart; tb.editScroll = $id('editor').scrollTop;
 }
 function syncHistBtns() {
   const u = $id('btnUndo'); if (u) u.disabled = !S.editing || !editHist.undo.length;
   const r = $id('btnRedo'); if (r) r.disabled = !S.editing || !editHist.redo.length;
+  if ($id('sourceUndo')) $id('sourceUndo').disabled = u.disabled;
+  if ($id('sourceRedo')) $id('sourceRedo').disabled = r.disabled;
 }
 /* v1.9.3:脏标唯一算法。旧版只有 doUndo/doRedo 会**重算**,input / Tab 缩进 / 查找替换
  * 一律 `= true` —— 于是把改动改回原文(或整段删掉再粘回去)后 tab 上的脏点仍然亮着,
@@ -652,6 +756,13 @@ function recomputeDirty() {
   const ed = $id('editor');
   const raw = (S.cur && S.cur.raw != null) ? S.cur.raw : '';
   S.editDirty = !!ed && ed.value !== raw.replace(/\r\n?/g, '\n');
+  const tab = activeTab();
+  if (tab && S.editing) {
+    tab.draft = ed.value; tab.editDirty = S.editDirty;
+    tab.draftVersion = versionOf(tab) + 1;
+    syncWorkspace();
+    schedulePreview();
+  }
 }
 function doUndo() {
   const ed = $id('editor');
@@ -681,33 +792,79 @@ function doRedo() {
   syncHistBtns();
   renderTabs();
 }
-/* 落盘一个标签的内容(唯一写入口)。返回 'ok' | 'conflict';其它错误抛出,由调用方提示。
- * force=true 跳过后端冲突检测(用户已确认覆盖)。写成功后同步标签与 S.cur 状态。 */
-async function writeTabContent(tab, content, force) {
-  const args = { content, force: !!force };
-  try {
-    if (tab.relPos) await invoke('write_text', { root: tab.rootPath || S.root.rootPath, rel: tab.relPos, ...args });
-    else await invoke('save_path', { path: tab.abs, ...args });
-  } catch (e) {
-    const msg = String(trErr(e));
-    if (msg.includes('CONFLICT|')) return 'conflict'; // 后端发现磁盘被外部改过
-    throw e;
+// Writes are per-tab transactions. A receipt may acknowledge only the exact
+// generation that was sent; typing during I/O never makes later work clean.
+async function writeTabContent(tab, content, expected = tab.revision) {
+  const args = { content, expected: expected ?? null, format: tab.format || null };
+  const receipt = tab.relPos
+    ? await invoke('write_text', { root: tab.rootPath, rel: tab.relPos, ...args })
+    : await invoke('save_path', { path: tab.abs, ...args });
+  tab.raw = content; tab.stale = false;
+  tab.revision = receipt?.revision ?? null; tab.format = receipt?.format ?? tab.format;
+  tab.readSeq = (tab.readSeq || 0) + 1;
+}
+function compareRows(panel, mine, other) {
+  const a = normText(mine).split('\n'), b = normText(other).split('\n');
+  let n = 0;
+  while (n < Math.max(a.length, b.length) && a[n] === b[n]) n++;
+  if (n === Math.max(a.length, b.length)) n = 0;
+  for (const [lines, key] of [[a, 'w.mine'], [b, 'w.disk']]) {
+    const section = document.createElement('section'), head = document.createElement('strong');
+    head.textContent = t(key) + '  ·  ' + t('w.line', { n: n + 1 }); section.append(head);
+    for (let i = n; i < Math.min(n + 4, Math.max(a.length, b.length)); i++) {
+      const p = document.createElement('p'); p.textContent = lines[i]?.slice(0, 4096) ?? '—';
+      if (a[i] !== b[i]) p.className = 'difference';
+      section.append(p);
+    }
+    panel.append(section);
   }
-  tab.raw = content;
-  tab.draft = null;
-  tab.editDirty = false;
-  tab.stale = false;
-  tab.selfWriteAt = Date.now();   // 我们自己写的:watcher 会回声一次,别让它变成"磁盘已更新"的假提示/多余重读
-  if (S.cur && normPath(S.cur.abs) === normPath(tab.abs)) { S.cur.raw = content; S.editDirty = false; }
-  return 'ok';
+}
+async function resolveConflict(tab, content, gen) {
+  tab.stale = true; syncWorkspace();
+  let disk;
+  try { disk = await readDocument(tab); }
+  catch (e) {
+    if (!String(e).includes('DOC_MISSING') || !current(tab)) throw e;
+    const result = await openDialog({ title: t('w.missing'), sub: tab.abs, buttons: [
+      { a: 'cancel', label: t('w.back') }, { a: 'locate', label: t('w.moved') },
+      { a: 'copy', label: t('w.utf'), primary: true }] });
+    // Leave the save transaction before launching another picker.
+    if (result.action !== 'cancel') tab.recovery = result.action;
+    return false;
+  }
+  if (gen !== versionOf(tab)) return changed();
+  const r = await openDialog({ title: t('w.conflict'), sub: fileName(tab.abs) + '\n' + t('w.keepHint'),
+    compare: [content, disk.raw], buttons: [
+      { a: 'overwrite', label: t('conflict.overwrite') }, { a: 'cancel', label: t('w.back') },
+      { a: 'both', label: t('w.keep'), primary: true }] });
+  if (gen !== versionOf(tab) || r.action === 'cancel') return false;
+  if (r.action === 'both') {
+    const copy = await invoke('copy_draft', { path: tab.abs, content, format: tab.format || null });
+    if (!copy?.path || normText(copy.snapshot?.raw) !== normText(content)) throw Error('COPY_VERIFY_FAILED');
+    if (!getTab(copy.path)) S.tabs.push({ abs: copy.path, ...copy.snapshot, editing: false, editDirty: false });
+    pushRecent(copy.path);
+    toast(t('w.copyDone', { name: fileName(copy.path) }));
+    if (gen !== versionOf(tab)) return false;
+    setSnapshot(tab, disk);
+    discardDraft(tab);
+    if (current(tab)) renderMarkdown(tab.raw, tab.abs);
+    tab.recheck = true;
+    return 'copy';
+  }
+  if (r.action !== 'overwrite' || !disk.revision ||
+      !(await askConfirm(t('conflict.overwrite'), t('w.confirm') + '\n' + tab.abs, t('conflict.overwrite')))) return false;
+  if (gen !== versionOf(tab)) return changed();
+  await writeTabContent(tab, content, disk.revision);
+  return true;
 }
 /* 通用小弹窗:标题 + 可选说明 + 可选单行输入 + 按钮。返回 { action, value }。
  * action 取按钮的 data-a;输入值在 value。Escape / 点背景 = cancel。 */
 function openDialog(opts) {
   return new Promise((resolve) => {
-    const wrap = document.createElement('div');
-    wrap.className = 'askwrap';
-    wrap.innerHTML = '<div class="askcard" role="dialog" aria-modal="true">'
+    const wrap = document.createElement('dialog');
+    wrap.className = 'askwrap' + (opts.compare ? ' compare' : '');
+    wrap.setAttribute('aria-label', opts.title || '');
+    wrap.innerHTML = '<div class="askcard">'
       + '<div class="ask-title"></div><div class="ask-sub"></div>'
       + (opts.input != null ? '<input class="ask-input" type="text" spellcheck="false" />' : '')
       + '<div class="ask-btns"></div></div>';
@@ -715,12 +872,18 @@ function openDialog(opts) {
     const sub = wrap.querySelector('.ask-sub');
     if (opts.sub) sub.textContent = opts.sub;
     else sub.remove();
+    if (opts.compare) {
+      const panel = document.createElement('div');
+      panel.className = 'compare-grid';
+      wrap.querySelector('.ask-btns').before(panel);
+      compareRows(panel, ...opts.compare);
+    }
     const inp = wrap.querySelector('.ask-input');
     let done;
     if (inp) {
       inp.value = opts.input || '';
       inp.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(opts.primary || 'ok', inp.value); }
+        if (!e.isComposing && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(opts.primary || 'ok', inp.value); }
       });
     }
     const btns = wrap.querySelector('.ask-btns');
@@ -732,33 +895,35 @@ function openDialog(opts) {
       btns.appendChild(el);
     });
     done = (a, v) => {
+      if (!wrap.isConnected) return;
       document.removeEventListener('keydown', onKey, true);
+      wrap.close();
       wrap.remove();
       resolve({ action: a, value: v });
     };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done('cancel'); } };
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !e.isComposing && wrap === [...document.querySelectorAll('dialog[open]')].pop()) {
+        e.preventDefault(); e.stopImmediatePropagation(); done('cancel');
+      }
+    };
+    wrap.addEventListener('cancel', (e) => { e.preventDefault(); done('cancel'); });
     document.addEventListener('keydown', onKey, true);
     wrap.addEventListener('click', (e) => {
       const a = e.target && e.target.dataset ? e.target.dataset.a : null;
       if (a) done(a, inp ? inp.value : undefined);
       else if (e.target === wrap) done('cancel');
     });
-    document.body.appendChild(wrap);
+    document.body.appendChild(wrap); wrap.showModal();
     if (inp) { inp.focus(); inp.select(); }
-    else { const f = btns.querySelector('button'); if (f) f.focus(); }
+    else (btns.querySelector('[data-a="cancel"]') || btns.querySelector('button'))?.focus();
   });
 }
-/* 未保存三选弹窗(替代 window.confirm 的"只有放弃")。mode='conflict' 时是覆盖确认。
- * 返回 'save' | 'discard' | 'cancel'。 */
-async function askUnsaved(mode) {
-  const conflict = mode === 'conflict';
+async function askUnsaved(mode, tab) {
+  const names = (tab ? [tab] : S.tabs.filter(dirtyTab)).map(doc => fileName(doc.abs)).join(' · ');
   const r = await openDialog({
-    title: t(conflict ? 'conflict.title' : 'unsaved.title'),
-    sub: t(conflict ? 'conflict.sub' : 'unsaved.sub'),
-    primary: 'save',
-    buttons: conflict
-      ? [{ label: t('conflict.overwrite'), a: 'save', primary: true }, { label: t('unsaved.cancel'), a: 'cancel' }]
-      : [{ label: t('unsaved.save'), a: 'save', primary: true }, { label: t('unsaved.discard'), a: 'discard' }, { label: t('unsaved.cancel'), a: 'cancel' }],
+    title: t('unsaved.title'), sub: names + '\n' + t('unsaved.sub'),
+    buttons: [{ label: t('unsaved.discard'), a: 'discard' }, { label: t('unsaved.cancel'), a: 'cancel' },
+      { label: t('unsaved.save'), a: 'save', primary: true }],
   });
   return r.action;
 }
@@ -780,161 +945,274 @@ async function askConfirm(title, sub, okLabel) {
   });
   return r.action === 'ok';
 }
-async function saveEdit() {
-  if (!S.cur || !S.editing) return false;
-  const tb = getTab(S.cur.abs) || { abs: S.cur.abs, relPos: S.cur.relPos, rootPath: S.cur.rootPath };
-  const content = $id('editor').value;
+async function locateDocument(tab, gen) {
+  if (!current(tab) || exiting || pendingFiles) return;
+  pendingFiles++;
   try {
-    let r = await writeTabContent(tb, content, false);
-    if (r === 'conflict') {                                  // 不静默覆盖外部改动
-      if ((await askUnsaved('conflict')) !== 'save') return false;
-      r = await writeTabContent(tb, content, true);
-      if (r !== 'ok') return false;
-    }
-    tb.editing = false;
-    tb.editDirty = false;
-    stashHist();                          // 保存后把撤销栈存回标签(切回来还能继续撤销)
-    renderMarkdown(content, S.cur.abs);   // 恢复进入编辑前的滚动位置
-    leaveEdit();
-    persistTabs();
-    renderTabs();
-    toast(t('toast.saved'));
-    refreshTreeOrder();
-    return true;
-  } catch (e) { toast(t('toast.saveFail') + trErr(e)); return false; }
+    const picked = await invoke('pick_file');
+    if (!picked?.path || !current(tab) || gen !== versionOf(tab)) return;
+    const path = picked.path, previous = tab.abs;
+    if (getTab(path) || !tab.revision || await invoke('document_revision', { path }) !== tab.revision) return changed();
+    if (!current(tab) || gen !== versionOf(tab) || previous !== tab.abs || getTab(path)) return changed();
+    tab.abs = path; tab.relPos = null; tab.rootPath = null; tab.stale = false;
+    S.activeKey = path; migratePath(previous, path); persistTabs();
+    document.title = fileName(path) + ' · TMMD'; renderDocBar(); renderTabs(); schedulePreview();
+  } catch (e) { toast(trErr(e)); }
+  finally { pendingFiles--; }
 }
-/* 把所有脏标签逐个落盘(关窗 / 切库前用)。任一失败即停 —— 绝不"存一半就把窗口放走"。
- * 后台标签用它的 draft(切标签时 stash 过的草稿),当前标签用编辑器里的实时内容。 */
-async function saveAllDirty() {
-  const curAbs = S.cur && S.cur.abs;
-  for (const tab of S.tabs.slice()) {
-    const isCur = tab.abs === curAbs;
-    const dirty = isCur ? !!(S.editing && S.editDirty) : !!tab.editDirty;
-    if (!dirty) continue;
-    const content = isCur ? $id('editor').value : (tab.draft != null ? tab.draft : tab.raw);
-    if (typeof content !== 'string') continue;
+async function saveTab(tab, compare = false) {
+  if (!tab || getTab(tab.abs) !== tab) return false;
+  if (tab.saving || tab.mutating) return busy();
+  const gen = versionOf(tab), content = textOf(tab);
+  if (typeof content !== 'string') return false;
+  if (!dirtyTab(tab) && !compare && !tab.stale) return true;
+  tab.saving = true; syncWorkspace();
+  try {
+    let result;
     try {
-      let r = await writeTabContent(tab, content, false);
-      if (r === 'conflict') {
-        if ((await askUnsaved('conflict')) !== 'save') return false;
-        r = await writeTabContent(tab, content, true);
-        if (r !== 'ok') return false;
+      if (compare) throw 'CONFLICT|';
+      await writeTabContent(tab, content);
+    } catch (e) {
+      if (!String(e).includes('CONFLICT|')) throw e;
+      result = await resolveConflict(tab, content, gen);
+      if (!result) return false;
+    }
+    const exact = gen === versionOf(tab) && (result === 'copy' || content === textOf(tab));
+    if (result !== 'copy') {
+      tab.editDirty = !exact;
+      if (current(tab)) {
+        S.editDirty = !exact;
+        stashHist();
+        if (exact) lastHistT = 0;
       }
-      if (isCur) { leaveEdit(); renderMarkdown(content, tab.abs); }
-    } catch (e) { toast(t('toast.saveFail') + trErr(e)); return false; }
+    }
+    persistTabs(); renderTabs(); refreshTreeOrder();
+    if (!exact) return changed();
+    if (result !== 'copy' && !exiting) toast(t('toast.saved'));
+    return true;
+  } catch (e) {
+    if (String(e).includes('CONFLICT|')) changed();
+    else toast(t('toast.saveFail') + trErr(e));
+    return false;
+  } finally {
+    tab.saving = false; syncWorkspace();
+    if (tab.recheck) { tab.recheck = false; onFsChanged(tab.abs); }
+    if (tab.recovery) {
+      const next = tab.recovery; delete tab.recovery;
+      setTimeout(() => {
+        if (!exiting && current(tab) && gen === versionOf(tab)) {
+          if (next === 'copy') saveAsDoc(); else locateDocument(tab, gen);
+        }
+      }, 0);
+    }
   }
-  persistTabs();
-  renderTabs();
-  return true;
 }
-/* 还有未保存内容吗(关窗守卫与提示用)。 */
-function anyDirty() {
-  const curAbs = S.cur && S.cur.abs;
-  return S.tabs.some((t) => (t.abs === curAbs ? !!(S.editing && S.editDirty) : !!t.editDirty));
+async function saveEdit() {
+  if (!S.cur || !S.editing || exiting) return false;
+  return saveTab(activeTab());
 }
-async function refreshCurrent() {
-  if (!S.cur) return toast(t('toast.noDoc'));
-  if (!(await confirmLeaveEdit())) return;
-  leaveEdit();
-  rememberScroll();
+async function saveAllDirty() {
+  for (const tab of S.tabs.slice()) {
+    if (dirtyTab(tab) && !(await saveTab(tab))) return false;
+  }
+  return !anyDirty();
+}
+function anyDirty() { return S.tabs.some(dirtyTab); }
+async function requestExit(installerPath = null) {
+  if (exiting || pendingFiles || S.tabs.some(tab => tab.saving || tab.mutating) || document.querySelector('dialog[open]')) return busy();
+  exiting = true;
+  const initial = S.tabs.map(tab => [tab, versionOf(tab)]);
+  let closing = false;
   try {
-    const md = S.cur.relPos
-      ? await invoke('read_text', { root: S.cur.rootPath || S.root.rootPath, rel: S.cur.relPos })
-      : await invoke('open_path', { path: S.cur.abs });
-    S.cur.raw = md;
-    const tb2 = getTab(S.cur.abs);
-    if (tb2) { tb2.raw = md; tb2.draft = null; tb2.editing = false; tb2.editDirty = false; }
-    renderMarkdown(md, S.cur.abs);
-    persistTabs();
-    renderTabs();
-    toast(t('toast.refreshed'));
-  } catch (e) { toast(t('toast.refreshFail') + trErr(e)); }
+    const choice = anyDirty() ? await askUnsaved() : 'clean';
+    if (choice === 'cancel') return false;
+    if (choice === 'save' && !(await saveAllDirty())) return false;
+    if (initial.some(([tab, gen]) => gen !== versionOf(tab)) || (choice !== 'discard' && anyDirty())) return changed();
+    rememberScroll(); persistTabs();
+    $id('editor').readOnly = true;
+    if (installerPath) {
+      setUpdateStatus(updStatus('upd.installing'));
+      await invoke('update_install', { path: installerPath });
+    }
+    await invoke('allow_close');
+    closing = true;
+    return true;
+  } finally {
+    if (!closing) { exiting = false; $id('editor').readOnly = false; }
+  }
+}
+async function refreshCurrent(auto = false) {
+  auto = auto === true;
+  const tab = activeTab();
+  if (!tab || exiting) return false;
+  if (tab.saving || tab.mutating) { tab.recheck = true; return auto ? false : busy(); }
+  const seq = tab.readSeq = (tab.readSeq || 0) + 1;
+  const gen = versionOf(tab), path = tab.abs, wasEditing = S.editing;
+  const valid = () => current(tab) && seq === tab.readSeq && gen === versionOf(tab) && path === tab.abs &&
+    !tab.saving && !tab.mutating && !exiting && wasEditing === S.editing;
+  try {
+    const disk = await readDocument(tab);
+    if (!valid()) {
+      if (auto && current(tab) && path === tab.abs && gen !== versionOf(tab) && seq === tab.readSeq) {
+        tab.stale = disk.revision !== tab.revision || disk.raw !== tab.raw; syncWorkspace();
+      }
+      return false;
+    }
+    if (auto && (disk.revision ? disk.revision === tab.revision : disk.raw === tab.raw)) {
+      tab.stale = false; syncWorkspace(); return true;
+    }
+    if (auto && wasEditing) { tab.stale = true; syncWorkspace(); toast(t('toast.fsEditing')); return false; }
+    if (dirtyTab(tab)) {
+      const choice = await askUnsaved(null, tab);
+      if (choice === 'cancel' || !valid()) return false;
+      if (choice === 'save') return saveEdit(); // the snapshot predates this save
+    }
+    if (!valid()) return false;
+    rememberScroll(); discardDraft(tab); setSnapshot(tab, disk);
+    renderMarkdown(tab.raw, tab.abs);
+    persistTabs(); renderTabs();
+    toast(t(auto ? 'toast.fsReloaded' : 'toast.refreshed'));
+    return true;
+  } catch (e) {
+    if (valid()) { tab.stale = true; syncWorkspace(); toast(t('toast.refreshFail') + trErr(e)); }
+    return false;
+  }
 }
 /// 保存后按 mtime 重排文件树（最新在前）
 async function refreshTreeOrder() {
   if (!S.root || !S.root.rootPath) return;
+  const root = S.root, seq = root.treeSeq = (root.treeSeq || 0) + 1;
   try {
-    const scan = await invoke('list_md_tree', { root: S.root.rootPath });
+    const scan = await invoke('list_md_tree', { root: root.rootPath });
+    if (S.root !== root || seq !== root.treeSeq) return;
     S.root.scan = scan;
     if (S.view === 'tree') renderSide();
-  } catch { /* 静默：树保持现状 */ }
+  } catch (e) { if (root === S.root) toast(t('toast.readDirFail') + trErr(e)); }
 }
 
 /* ==================== 新建 / 另存为 / 重命名 / 删除(2026-10-25 编辑第二批) ====================
  * 全部走囚笼校验(Rust 侧 cage_join),前端只负责问清楚、刷新树、维护标签状态。 */
+function withDefaultExtension(name) {
+  return name && !fileName(name).includes('.') ? name + '.md' : name;
+}
 async function newDoc() {
-  if (!S.root || !S.root.rootPath) { toast(t('toast.needRoot')); return; }
-  const rel = await askText(t('dlg.newTitle'), t('new.defaultName'), t('dlg.newSub'));
-  if (!rel) return;
+  const root = S.root;
+  if (!root?.rootPath || exiting) { toast(t('toast.needRoot')); return; }
+  const rel = withDefaultExtension(await askText(t('dlg.newTitle'), t('new.defaultName'), t('w.name')));
+  if (!rel || root !== S.root || exiting) return;
   try {
-    await invoke('create_file', { root: S.root.rootPath, rel, content: `# ${rel.split('/').pop().replace(/\.(md|markdown|txt)$/i, '')}\n\n` });
+    await invoke('create_file', { root: root.rootPath, rel, content: '# ' + fileName(rel).replace(/\.[^.]+$/, '') + '\n\n' });
     await refreshTreeOrder();
-    await openInRoot(rel);       // 建完直接打开
-    if (!S.editing) enterEdit(); // 新建即改(不然还得再点一次编辑)
+    if (root === S.root && await openInRoot(rel) && !S.editing) enterEdit();
     toast(t('toast.created'));
   } catch (e) { toast(t('toast.createFail') + trErr(e)); }
 }
 async function saveAsDoc() {
-  if (!S.cur) { toast(t('toast.noDoc')); return; }
-  const content = S.editing ? $id('editor').value : (S.cur.raw || '');
-  const base = String(S.cur.abs).split(/[\\/]/).pop() || t('new.defaultName');
+  const tab = activeTab();
+  if (!tab || exiting) return false;
+  if (tab.saving || tab.mutating || pendingFiles) return busy();
+  const content = textOf(tab), sourcePath = tab.abs, gen = versionOf(tab);
+  pendingFiles++;
+  let dest;
   try {
-    const path = await invoke('pick_save', { defaultName: base });
-    if (!path) return;
-    // 用户从系统对话框里选的路径 = 明确目标,force=true(覆盖与否由对话框负责)
-    await invoke('save_path', { path, content, force: true });
-    await openTab({ abs: path, kind: 'ext' });
-    // 原文档的改动并没有写回原文件:如实说,不假装"保存成功"
-    if (S.editing && getTab(S.cur.abs) && getTab(S.cur.abs).editDirty) toast(t('toast.saveAsDirty'));
-    else toast(t('toast.saveAs', { name: String(path).split(/[\\/]/).pop() }));
-  } catch (e) { toast(t('toast.saveFail') + trErr(e)); }
-}
-async function renameDoc() {
-  const t0 = S.cur && getTab(S.cur.abs);
-  if (!t0 || !t0.relPos) { toast(t('toast.renameOutOfRoot')); return; }
-  const newRel = await askText(t('dlg.renameTitle'), t0.relPos, t('dlg.renameSub'));
-  if (!newRel || newRel === t0.relPos) return;
-  try {
-    await invoke('rename_file', { root: t0.rootPath || S.root.rootPath, rel: t0.relPos, newRel });
-    // 标签跟着改名,否则它指向一个已经不存在的路径
-    const oldAbs = t0.abs;
-    t0.relPos = newRel;
-    t0.abs = absOfRel(newRel) || oldAbs;
-    if (S.cur && normPath(S.cur.abs) === normPath(oldAbs)) {
-      S.cur.abs = t0.abs;
-      if (S.cur.relPos) S.cur.relPos = newRel;
+    const path = withDefaultExtension(await invoke('pick_save', { defaultName: fileName(sourcePath), directory: parentDirOf(sourcePath) }));
+    if (!path) return false;
+    if (!current(tab) || sourcePath !== tab.abs || gen !== versionOf(tab)) return changed();
+    if (normPath(path) === normPath(sourcePath)) { toast(t('w.same')); return false; }
+    dest = getTab(path);
+    if (dest && (dirtyTab(dest) || dest.mutating || dest.saving || dest.editing)) {
+      toast(t('w.destDirty')); dest = null; return false;
     }
-    S.activeKey = t0.abs;
-    LS.del('sr_scr_' + oldAbs);
-    if (S.fav && S.fav[oldAbs]) { delete S.fav[oldAbs]; }
-    await refreshTreeOrder();
-    persistTabs();
-    renderTabs();
-    toast(t('toast.renamed'));
-  } catch (e) { toast(t('toast.renameFail') + trErr(e)); }
-}
-async function deleteDoc() {
-  const tb = S.cur && getTab(S.cur.abs);
-  if (!tb || !tb.relPos) { toast(t('toast.deleteOutOfRoot')); return; }
-  const okDel = await askConfirm(t('dlg.deleteTitle'), t('dlg.deleteSub', { name: tb.relPos }), t('menu.delete'));
-  if (!okDel) return;
-  try {
-    await invoke('delete_file', { root: tb.rootPath || S.root.rootPath, rel: tb.relPos });
-    const abs = tb.abs;
-    leaveEdit();
-    S.tabs = S.tabs.filter((x) => x !== tb);
-    if (normPath(S.activeKey) === normPath(abs)) {
-      const next = S.tabs[S.tabs.length - 1];
-      S.activeKey = next ? next.abs : null;
-      if (next) activateTab(next, {}); else { S.cur = null; renderEmpty(); }
+    if (dest) dest.mutating = true;
+    const expected = await invoke('document_revision', { path });
+    if (expected && !(await askConfirm(t('w.copyReplace'), path, t('conflict.overwrite')))) return false;
+    let format = tab.format;
+    if (format && format.encoding !== 'UTF-8') {
+      const choice = await openDialog({ title: t('w.encodeAsk'), sub: path, buttons: [
+        { a: 'cancel', label: t('unsaved.cancel') }, { a: 'utf', label: 'UTF-8' },
+        { a: 'original', label: t('w.encodingAs') + ' · ' + format.encoding, primary: true }] });
+      if (choice.action === 'cancel') return false;
+      if (choice.action === 'utf') format = { encoding: 'UTF-8', crlf: format.crlf };
     }
-    LS.del('sr_scr_' + abs);
-    await refreshTreeOrder();
-    persistTabs();
-    renderTabs();
-    toast(t('toast.deleted'));
-  } catch (e) { toast(t('toast.deleteFail') + trErr(e)); }
+    if (sourcePath !== tab.abs || gen !== versionOf(tab) || dest !== getTab(path) || tab.saving || tab.mutating) return changed();
+    const receipt = await invoke('save_path', { path, content, expected: expected ?? null, sourcePath, format });
+    if (dest) setSnapshot(dest, { raw: content, ...receipt });
+    pushRecent(path); refreshTreeOrder();
+    toast(t('w.copyDone', { name: fileName(path) }));
+    return true;
+  } catch (e) {
+    if (String(e).includes('CONFLICT|')) return changed();
+    toast(t('toast.saveFail') + trErr(e)); return false;
+  } finally { if (dest) dest.mutating = false; pendingFiles--; }
 }
+function migratePath(oldPath, newPath = null) {
+  const same = p => normPath(p) === normPath(oldPath);
+  for (const list of ['favorites', 'recent']) {
+    const arr = S[list].flatMap(p => same(p) ? (newPath ? [newPath] : []) : [p]);
+    S[list] = arr.filter((p, i) => arr.findIndex(v => normPath(v) === normPath(p)) === i);
+    LS.set('sr_' + list, S[list]);
+  }
+  const y = LS.raw('sr_scr_' + oldPath);
+  if (y && newPath) LS.str('sr_scr_' + newPath, y);
+  LS.del('sr_scr_' + oldPath);
+  renderRecent(); renderDocDrawer(); refreshFavDocBtn();
+}
+async function changeFile(target, remove) {
+  const spec = target?.abs ? target : activeTab();
+  if (!spec?.relPos || !spec.rootPath) { toast(t(remove ? 'toast.deleteOutOfRoot' : 'toast.renameOutOfRoot')); return false; }
+  if (pendingFiles || exiting) return busy();
+  const { abs, rootPath: root, relPos: rel } = spec;
+  const tab = getTab(abs);
+  if (tab?.saving || tab?.mutating) return busy();
+  const gen = versionOf(tab);
+  pendingFiles++;
+  let locked = false;
+  try {
+    const expected = tab?.revision || await invoke('document_revision', { path: abs });
+    let newRel, next;
+    if (remove) {
+      if (tab && dirtyTab(tab)) { toast(t('w.destDirty')); return false; }
+      if (!(await askConfirm(t('dlg.deleteTitle'), t('dlg.deleteSub', { name: rel }) + '\n' + abs, t('menu.delete')))) return false;
+    } else {
+      newRel = withDefaultExtension(await askText(t('dlg.renameTitle'), rel, t('w.name')));
+      if (!newRel || newRel === rel) return false;
+      next = normLocalMediaPath(root + '\\' + newRel);
+      if (!next || getTab(next)) { toast(t('err.exists')); return false; }
+    }
+    if (tab !== getTab(abs) || tab?.saving || tab?.mutating || versionOf(tab) !== gen) return changed();
+    if (tab) {
+      tab.mutating = true; locked = true;
+      if (current(tab) && remove) $id('editor').readOnly = true;
+    }
+    if (remove) {
+      await invoke('delete_file', { root, rel, expected });
+      if (tab) await removeTab(tab);
+    } else {
+      await invoke('rename_file', { root, rel, newRel, expected });
+      if (tab) {
+        const here = current(tab);
+        if (here) rememberScroll();
+        tab.relPos = newRel; tab.abs = next; tab.readSeq = (tab.readSeq || 0) + 1;
+        if (here) {
+          S.activeKey = next; document.title = fileName(next) + ' · TMMD'; renderDocBar();
+          if (!S.editing) renderMarkdown(tab.raw, next); else schedulePreview();
+        }
+      }
+    }
+    migratePath(abs, next);
+    persistTabs(); renderTabs(); await refreshTreeOrder();
+    toast(t(remove ? 'toast.deleted' : 'toast.renamed'));
+    return true;
+  } catch (e) {
+    if (String(e).includes('CONFLICT|')) { if (tab) tab.stale = true; syncWorkspace(); return changed(); }
+    toast(t(remove ? 'toast.deleteFail' : 'toast.renameFail') + trErr(e)); return false;
+  } finally {
+    if (locked) { tab.mutating = false; $id('editor').readOnly = false; }
+    pendingFiles--;
+  }
+}
+function renameDoc(target) { return changeFile(target, false); }
+function deleteDoc(target) { return changeFile(target, true); }
 
 /* ==================== 编辑态查找替换(2026-10-25 编辑第二批) ====================
  * 阅读态的 Ctrl+F 作用于渲染后的 DOM(能高亮);编辑态是 textarea,浏览器不允许高亮,
@@ -964,10 +1242,12 @@ function buildEditFindBar() {
   on('editFindClose', 'click', () => closeEditFind());
   on('editFindQ', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); editFindRun(e.shiftKey ? -1 : 1); } });
   on('editFindR', 'keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); editFindReplaceOne(); } });
+  applyI18n();
 }
 function closeEditFind() { const b = $id('editFindBar'); if (b) b.hidden = true; const ed = $id('editor'); if (ed) ed.focus(); }
 function openEditFind() {
   if (!S.editing) return;
+  if (editLayout === 'preview') setEditLayout('source');
   let b = $id('editFindBar');
   if (!b) { buildEditFindBar(); b = $id('editFindBar'); }
   b.hidden = false;
@@ -1042,13 +1322,13 @@ function editFindReplaceAll() {
 
 /* ==================== 打开文件(R7:统一进标签页) ==================== */
 async function openExternal(abs) {
-  await openTab({ abs, kind: 'ext' });
+  return openTab({ abs, kind: 'ext' });
 }
 async function openInRoot(rel) {
   const root = S.root;
   if (!root || !root.scan || !root.rootPath) return toast(t('toast.needRoot'));
   const abs = root.rootPath.split('/').join('\\') + '\\' + rel.split('/').join('\\');
-  await openTab({ abs, relPos: rel, rootPath: root.rootPath, kind: 'root' });
+  return openTab({ abs, relPos: rel, rootPath: root.rootPath, kind: 'root' });
 }
 
 /* ==================== 标签页（R7：多 md 并存，浏览器式） ==================== */
@@ -1081,93 +1361,74 @@ function openTab(spec) { return uiQueue(() => openTabInner(spec)); }
 function activateTab(t, opts) { return uiQueue(() => activateTabRaw(t, opts)); }
 async function openTabInner(spec) {
   const abs = spec && spec.abs;
-  if (!abs) return;
-  let t = getTab(abs);
-  if (!t) {
-    t = { abs, relPos: spec.relPos || null, rootPath: spec.rootPath || null, raw: null, draft: null, editing: false, editDirty: false };
-    S.tabs.push(t);
-  } else if (spec.relPos) { t.relPos = spec.relPos; t.rootPath = spec.rootPath || t.rootPath; }
-  const ok = await activateTabRaw(t, { recent: true, kind: spec.kind });
-  if (ok && spec.kind === 'ext') await scanSiblingTree(abs);
+  if (!abs || exiting) return false;
+  const existing = getTab(abs);
+  const tab = existing || { abs, relPos: spec.relPos || null, rootPath: spec.rootPath || null, raw: null, draft: null, editing: false, editDirty: false };
+  const ok = await activateTabRaw(tab, { recent: true, kind: spec.kind, add: !existing });
+  if (!ok) return false;
+  if (spec.relPos) { tab.relPos = spec.relPos; tab.rootPath = spec.rootPath || tab.rootPath; persistTabs(); refreshFavDocBtn(); }
+  if (spec.kind === 'ext') await scanSiblingTree(abs);
+  return true;
 }
-/* 注意:参数名**不能叫 t** —— 全局 i18n 函数就叫 t,参数遮蔽后 `t('toast.x')` 会变成
- * "把 tab 对象当函数调"→ TypeError(2026-10-25 运行验证抓到:读文件失败这条提示一弹就炸)。 */
-async function activateTabRaw(tab, opts) {
-  opts = opts || {};
-  if (tab.abs !== S.activeKey) {
-    if (!(await confirmLeaveEdit())) return false;
-    stashTab();
-    leaveEdit();
-  }
-  S.activeKey = tab.abs;
+async function activateTabRaw(tab, opts = {}) {
+  if (!tab || exiting || (!opts.add && !S.tabs.includes(tab))) return false;
+  const old = activeTab();
+  if (current(tab) && tab.raw !== null && tab.raw !== undefined) return true;
+  if (tab.saving || tab.mutating || old?.saving || old?.mutating) return busy();
+  const path = tab.abs, gen = versionOf(old), revision = tab.revision;
+  let snap;
   try {
-    if (tab.raw == null || (tab.stale && !tab.editDirty)) {
-      // raw==null:首次打开;stale:后台标签在磁盘上被改过(见 onFsChanged),
-      // 且该标签没有未保存草稿时才敢覆盖 —— 有草稿就保留,避免顺手吃掉用户的字。
-      tab.raw = tab.relPos
-        ? await invoke('read_text', { root: tab.rootPath, rel: tab.relPos })
-        : await invoke('open_path', { path: tab.abs });
-      tab.stale = false;
-    }
+    // Prepare before asking to discard. An unreadable destination cannot destroy a draft.
+    if (!tab.editDirty) snap = await readDocument(tab);
   } catch (e) {
-    // 大文件这类"读不了"要给出路:提示可用系统默认程序打开(提示文案同样走字典)
     toast(t('toast.readFail') + trErr(e) + (trErrKey(e) === 'err.tooBig' ? t('toast.tooBigHint') : ''));
-    S.tabs = S.tabs.filter((x) => x !== tab);
-    if (S.activeKey === tab.abs) { S.activeKey = null; S.cur = null; renderEmpty(); }
-    persistTabs();
-    renderTabs();
     return false;
   }
-  S.cur = { abs: tab.abs, raw: tab.raw };
-  if (tab.relPos) { S.cur.relPos = tab.relPos; S.cur.rootPath = tab.rootPath; }
-  renderMarkdown(tab.raw, tab.abs);
-  if (tab.editing && tab.draft != null) {
-    enterEdit();
-    const ed = $id('editor');
-    if (ed) { ed.value = tab.draft; prevEditValue = tab.draft; }
-    S.editDirty = !!tab.editDirty;
-    syncHistBtns();
+  const alive = () => !exiting && old === activeTab() && path === tab.abs && revision === tab.revision &&
+    !tab.mutating && !tab.saving && (opts.add ? !getTab(path) : S.tabs.includes(tab));
+  if (!alive() || gen !== versionOf(old)) return false;
+  if (!(await confirmLeaveEdit()) || !alive()) return false;
+  if (isFindOpen() || S.find.hits.length) closeFind();
+  if (old) { stashTab(); leaveEdit(); }
+  if (opts.add) S.tabs.push(tab);
+  if (snap) {
+    if (tab.raw !== snap.raw || tab.revision !== snap.revision) tab.draft = null;
+    setSnapshot(tab, snap);
   }
+  S.activeKey = tab.abs;
+  S.cur = tab;
+  renderMarkdown(tab.raw, tab.abs);
+  if (tab.editing) enterEdit();
   if (opts.recent) pushRecent(tab.abs);
   markActive(tab.relPos || null);
   if (opts.kind) setView('toc');
-  persistTabs();
-  renderTabs();
+  persistTabs(); renderTabs();
+  return true;
+}
+async function removeTab(tab) {
+  const idx = S.tabs.indexOf(tab);
+  if (idx < 0) return false;
+  const wasActive = current(tab);
+  if (wasActive) { rememberScroll(); leaveEdit(); S.activeKey = null; S.cur = null; }
+  S.tabs.splice(idx, 1);
+  if (wasActive) {
+    const next = S.tabs[Math.min(idx, S.tabs.length - 1)];
+    if (!next || !(await activateTab(next, {}))) { if (!S.cur) renderEmpty(); }
+  }
+  persistTabs(); renderTabs();
   return true;
 }
 async function closeTab(abs) {
-  const tab = getTab(abs);   // 局部名不叫 t:i18n 的 t() 会被遮蔽(见 activateTabRaw 的注释)
-  if (!tab) return;
-  const isActive = normPath(S.activeKey) === normPath(abs);
-  const dirty = isActive ? (S.editing && S.editDirty) : !!tab.editDirty;
-  if (dirty) {
-    if (isActive) {
-      if (!(await confirmLeaveEdit())) return;
-    } else {
-      const a = await askUnsaved();
-      if (a === 'cancel') return;
-      if (a === 'save') {
-        const content = tab.draft != null ? tab.draft : tab.raw;
-        try {
-          const r = await writeTabContent(tab, content, false);
-          // 后台标签不做"覆盖"确认(弹窗里没有上下文):冲突时保守拦下,让用户切过去处理
-          if (r !== 'ok') { toast(t('conflict.title')); return; }
-        } catch (e) { toast(t('toast.saveFail') + trErr(e)); return; }
-      }
-    }
+  const tab = getTab(abs);
+  if (!tab || exiting) return false;
+  if (tab.saving || tab.mutating) return busy();
+  if (dirtyTab(tab)) {
+    const gen = versionOf(tab);
+    const choice = await askUnsaved(null, tab);
+    if (choice === 'cancel' || gen !== versionOf(tab)) return false;
+    if (choice === 'save' && !(await saveTab(tab))) return false;
   }
-  if (isActive) { stashTab(); leaveEdit(); }
-  const idx = S.tabs.indexOf(tab);
-  if (idx < 0) return;   // 弹窗是异步的:等待期间用户可能已经关掉这个标签,indexOf=-1 会误删最后一个无关标签
-  S.tabs.splice(idx, 1);
-  LS.del('sr_scr_' + abs);
-  if (isActive) {
-    const next = S.tabs[Math.min(idx, S.tabs.length - 1)];
-    if (next) activateTab(next, {});
-    else { S.activeKey = null; S.cur = null; renderEmpty(); }
-  }
-  persistTabs();
-  renderTabs();
+  return removeTab(tab);
 }
 function cycleTab(dir) {
   if (S.tabs.length < 2) return;
@@ -1211,11 +1472,7 @@ async function loadParentDirToSide(absPath) {
   if (!invoke) return toast(t('toast.needDesktop'));
   const name = dir.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || dir;
   const rootMeta = { id: 'r' + Date.now(), name, path: dir };
-  S.roots = S.roots.filter((r) => normPath(r.path) !== normPath(dir));
-  S.roots.unshift(rootMeta);
-  LS.set('sr_roots', S.roots);
-  invoke('save_roots', { roots: S.roots }).catch(() => {});
-  await loadRoot(rootMeta);
+  if (!(await registerFolder(rootMeta))) return;
   if (S.sideCollapsed) applySideCollapsed(false);
   toast(t('toast.dirLoaded', { name }));
 }
@@ -1343,22 +1600,20 @@ function renderTabs() {
   bar.hidden = S.tabs.length === 0;
   bar.innerHTML = '';
   S.tabs.forEach((tb) => {   // 局部名不能叫 t:i18n 的 t() 会被遮蔽
-    const b = document.createElement('button');
-    b.type = 'button';
+    const b = document.createElement('div'); b.setAttribute('role', 'group');
     b.className = 'tab' + (tb.abs === S.activeKey ? ' active' : '');
     b.title = tb.abs;
     b.dataset.abs = tb.abs;
-    const nm = document.createElement('span');
+    const nm = document.createElement('button');
+    nm.type = 'button'; nm.setAttribute('aria-pressed', String(tb.abs === S.activeKey));
     nm.className = 'tab-name';
     nm.textContent = fileName(tb.abs);
+    b.insertAdjacentHTML('afterbegin', '<svg class="ic sm"><use href="#i-file"/></svg>');
     b.appendChild(nm);
     const dirty = (tb.abs === S.activeKey) ? (S.editing && S.editDirty) : !!tb.editDirty;
-    if (dirty) {
-      const d = document.createElement('span');
-      d.className = 'tab-dirty';
-      d.textContent = '•';
-      b.appendChild(d);
-    }
+    const d = document.createElement('span');
+    d.className = 'tab-dirty'; d.hidden = !dirty;
+    d.textContent = '•'; d.setAttribute('aria-label', t('w.edit')); b.append(d);
     const x = document.createElement('button');
     x.type = 'button';
     x.className = 'tab-x';
@@ -1382,23 +1637,16 @@ function renderTabs() {
   const act = bar.querySelector('.tab.active');
   if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (typeof layoutToolbar === 'function') layoutToolbar();
+  syncWorkspace(); syncWatch();
 }
 async function restoreTabs() {
   renderTabs();
   if (!S.tabs.length || !invoke) return;
-  let target = getTab(S.activeKey) || S.tabs[0];
-  for (;;) {
-    if (!target) { S.activeKey = null; S.cur = null; renderEmpty(); break; }
-    try {
-      target.raw = target.relPos
-        ? await invoke('read_text', { root: target.rootPath, rel: target.relPos })
-        : await invoke('open_path', { path: target.abs });
-      await activateTab(target, {});
-      break;
-    } catch { S.tabs = S.tabs.filter((x) => x !== target); target = S.tabs[0]; }
+  const target = getTab(S.activeKey) || S.tabs[0];
+  for (const tab of [target, ...S.tabs.filter(v => v !== target)]) {
+    if (await activateTab(tab, {})) return;
   }
-  persistTabs();
-  renderTabs();
+  S.activeKey = null; S.cur = null; renderEmpty(); renderTabs();
 }
 function fileName(p) { return p.split(/[\\/]/).pop(); }
 function pushRecent(abs) {
@@ -1412,10 +1660,12 @@ function pushRecent(abs) {
 /// 打开文件后扫描所在目录，在文件树里显示同目录全部 .md（用后端 list_md_tree）
 async function scanSiblingTree(abs) {
   if (!invoke) return;
-  const dir = abs.split(/[\\/]/).slice(0, -1).join('\\');
+  const dir = parentDirOf(abs), seq = ++rootSeq;
   try {
     const scan = await invoke('list_md_tree', { root: dir });
-    S.root = { scan, rootPath: dir, name: dir.split(/[\\/]/).pop() || dir };
+    if (seq !== rootSeq || !current(getTab(abs))) return;
+    S.root = { scan, rootPath: dir, name: fileName(dir) || dir };
+    if (S.view === 'tree') renderSide();
   } catch { /* 静默：目录无权或不存在，树保持现状 */ }
 }
 
@@ -1432,6 +1682,7 @@ function toggleFavorite(abs, btnEl) {
     toast(t('toast.fav'));
   }
   LS.set('sr_favorites', S.favorites);
+  syncWorkspace(); if (S.view === 'tree') renderSide();
   if (btnEl) renderFavDocBtn(btnEl);
   else refreshFavDocBtn();
 }
@@ -1464,6 +1715,10 @@ function refreshFavDocBtn() {
   const sa = $id('btnSaveAs'); if (sa) sa.disabled = !S.cur;
   const rn = $id('btnRenameDoc'); if (rn) rn.disabled = !inRoot;
   const dl = $id('btnDeleteDoc'); if (dl) dl.disabled = !inRoot;
+  for (const id of ['btnExportHtml', 'btnExportPdf', 'btnPrint', 'setExportHtml', 'setPrintDoc']) {
+    const btn = $id(id);
+    if (btn) btn.disabled = !S.cur;
+  }
 }
 
 /* ==================== 侧栏 ==================== */
@@ -1493,6 +1748,30 @@ function renderSide() {
   renderTree(side);
 }
 function renderTree(side) {
+  const favs = S.favorites.slice(0, 5);
+  if (favs.length) {
+    const head = document.createElement('h3'); head.className = 'library-fav-title'; head.textContent = t('w.faves');
+    side.append(head);
+    for (const path of favs) {
+      const b = document.createElement('button'); b.className = 'library-fav'; b.title = path;
+      b.innerHTML = '<svg class="ic sm"><use href="#i-star"/></svg><span></span>';
+      b.lastElementChild.textContent = fileName(path);
+      b.onclick = () => openExternal(path); side.append(b);
+    }
+  }
+  if (S.rootsInvalid || S.offlineRoot || S.roots.length > 1) {
+    const retry = document.createElement('div'); retry.className = 'library-retry';
+    if (S.rootsInvalid) {
+      const b = document.createElement('button'); b.textContent = t('w.retry'); b.title = t('w.roots');
+      b.onclick = async () => { await loadLibraries(); renderSide(); }; retry.append(b);
+    }
+    for (const entry of S.roots) {
+      if (entry.path === S.root?.rootPath && entry !== S.offlineRoot) continue;
+      const b = document.createElement('button'); b.textContent = (entry === S.offlineRoot ? t('w.retry') + ' · ' : '') + entry.name;
+      b.title = entry.path; b.onclick = () => loadRoot(entry); retry.append(b);
+    }
+    side.append(retry);
+  }
   if (!S.root) { $id('sideEmpty').hidden = false; return; }
   const headRow = document.createElement('div');
   headRow.className = 'side-title-row';
@@ -1519,6 +1798,11 @@ function renderTree(side) {
   headRow.appendChild(titleEl);
   headRow.appendChild(acts);
   side.appendChild(headRow);
+  if (S.root.scan?.skipped || S.root.scan?.truncated) {
+    const note = document.createElement('div'); note.className = 'library-note';
+    note.textContent = [S.root.scan.truncated && t('w.truncated'), S.root.scan.skipped && t('w.skipped', { n: S.root.scan.skipped })].filter(Boolean).join(' · ');
+    side.append(note);
+  }
   const tree = document.createElement('div');
   tree.className = 'tree';
   (S.root.scan && S.root.scan.tree ? S.root.scan.tree : []).forEach((n) => tree.appendChild(treeItem(n, 0)));
@@ -1529,18 +1813,18 @@ function treeItem(node, depth) {
   const wrap = document.createElement('div');
   wrap.className = 'tree-node';
   const isDir = node.type === 'dir';
-  const it = document.createElement('div');
+  const it = document.createElement('button');
   it.className = 'tree-item ' + (isDir ? 'dir' : 'file');
   it.style.paddingLeft = (6 + depth * 17) + 'px';
-  it.innerHTML = '<span class="caret"></span><span class="name"></span>';
+  it.innerHTML = '<span class="caret"></span><svg class="ic sm"><use href="#i-' + (isDir ? 'folder-open' : 'file') + '"/></svg><span class="name"></span>';
   it.querySelector('.name').textContent = node.name;
   it.dataset.rel = node.path; it.dataset.kind = node.type;
-  if (isDir) it.querySelector('.caret').textContent = '▾';
+  if (isDir) { it.querySelector('.caret').textContent = '▾'; it.setAttribute('aria-expanded', 'true'); }
   it.onclick = () => {
     if (isDir) {
       const box = wrap.querySelector(':scope > .tree-indent');
-      if (box) { box.hidden = !box.hidden; it.querySelector('.caret').textContent = box.hidden ? '▸' : '▾'; }
-    } else openInRoot(node.path);
+      if (box) { box.hidden = !box.hidden; it.setAttribute('aria-expanded', String(!box.hidden)); it.querySelector('.caret').textContent = box.hidden ? '▸' : '▾'; }
+    } else openInRoot(node.path).then(ok => { if (ok && innerWidth < 880) applySideMode('rail'); });
   };
   wrap.appendChild(it);
   if (isDir && Array.isArray(node.children) && node.children.length) {
@@ -1553,7 +1837,8 @@ function treeItem(node, depth) {
 }
 function markActive(rel) {
   $qa('#side .file').forEach((f) => f.classList.remove('active'));
-  const el = $qa('#side .file').find((f) => f.dataset.rel === rel);
+  if (S.cur?.rootPath && normPath(S.cur.rootPath) !== normPath(S.root?.rootPath)) return;
+  const el = $qa('#side .file').find(f => f.dataset.rel === rel);
   if (el) el.classList.add('active');
 }
 function renderToc(side) {
@@ -1564,13 +1849,13 @@ function renderToc(side) {
   const list = document.createElement('div');
   list.className = 'tree';
   S.toc.forEach((h) => {
-    const it = document.createElement('div');
+    const it = document.createElement('button');
     it.className = 'tree-item toc';
     it.style.paddingLeft = (10 + (h.level - 1) * 14) + 'px';
     it.dataset.tocId = h.id;
     it.dataset.level = h.level;
     it.textContent = h.text;
-    it.onclick = () => { jumpToAnchor(h.id) || document.getElementById(h.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    it.onclick = () => { if (innerWidth < 880) applySideMode('rail'); jumpToAnchor(h.id); };
     list.appendChild(it);
   });
   side.appendChild(list);
@@ -1586,13 +1871,13 @@ function setView(v) {
 function highlightCurrentToc() {
   if (S.view === 'map') { updateMapHighlight(); return; }
   if (S.view !== 'toc' || !S.toc.length) return;
-  const reader = $id('reader');
-  const y = reader.scrollTop + 30;
-  let cur = null;
+  const reader = $id('readerInner');
+  const y = reader.getBoundingClientRect().top + 52;
+  let cur = S.toc[0];
   for (const h of S.toc) {
     const el = document.getElementById(h.id);
     if (!el) continue;
-    if (el.offsetTop <= y) cur = h;
+    if (el.getBoundingClientRect().top <= y || reader.scrollTop + reader.clientHeight >= reader.scrollHeight - 1) cur = h;
     else break;
   }
   $qa('#side .toc').forEach((it) => it.classList.remove('toc-active'));
@@ -1644,7 +1929,7 @@ function renderMap(side) {
   const list = document.createElement('div');
   list.className = 'map-list';
   chs.forEach((h, i) => {
-    const n = document.createElement('div');
+    const n = document.createElement('button');
     n.className = 'map-node';
     n.dataset.ch = String(i);
     n.innerHTML =
@@ -1653,8 +1938,8 @@ function renderMap(side) {
       '<div class="map-sub"><span>' + t('side.mapMin', { n: Math.max(1, Math.round(lens[i] / 400)) }) + '</span></div></div>';
     n.querySelector('.map-name').textContent = h.text;
     n.addEventListener('click', () => {
-      const el = document.getElementById(h.id);
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (innerWidth < 880) applySideMode('rail');
+      jumpToAnchor(h.id);
     });
     list.appendChild(n);
   });
@@ -1665,12 +1950,12 @@ function renderMap(side) {
 function currentChapterIndex() {
   const chs = chapterList();
   if (!chs.length) return -1;
-  const reader = $id('reader');
-  const y = reader.scrollTop + 40;
-  let cur = -1;
+  const reader = $id('readerInner');
+  const y = reader.getBoundingClientRect().top + 52;
+  let cur = 0;
   chs.forEach((h, i) => {
     const el = document.getElementById(h.id);
-    if (el && el.offsetTop <= y) cur = i;
+    if (el && (el.getBoundingClientRect().top <= y || reader.scrollTop + reader.clientHeight >= reader.scrollHeight - 1)) cur = i;
   });
   return cur;
 }
@@ -1685,10 +1970,7 @@ function updateMapHighlight() {
   const chs = chapterList();
   const fill = $id('mapProgFill');
   const txt = $id('mapProgText');
-  const reader = $id('reader');
-  const pct = reader.scrollHeight > reader.clientHeight
-    ? Math.min(100, Math.round((reader.scrollTop + reader.clientHeight) / reader.scrollHeight * 100))
-    : 100;
+  const pct = readerProgress();
   if (fill) fill.style.width = pct + '%';
   if (txt) txt.textContent = t('side.mapProgress', { i: cur + 1, n: chs.length, p: pct });
 }
@@ -1869,19 +2151,25 @@ function typewriterLineHeight(ed) {
   const fs = parseFloat(cs.fontSize) || 14;
   return fs * 1.7;
 }
-function typewriterFollow() {
-  if (!S.editorTypewriter || !S.editing) return;
+function typewriterFollow(force = false) {
+  if ((!S.editorTypewriter && !force) || !S.editing) return;
   const ed = $id('editor');
-  if (!ed || ed.hidden) return;
-  const lh = typewriterLineHeight(ed);
-  const before = ed.value.slice(0, ed.selectionStart || 0);
-  const line = before.split('\n').length - 1;             // 0 基行号
-  const caretY = (line + 0.5) * lh;
-  const want = caretY - ed.clientHeight * 0.38;           // 目标:光标行落在 38% 高度处
-  const max = Math.max(0, ed.scrollHeight - ed.clientHeight);
-  const target = Math.max(0, Math.min(max, want));
-  if (Math.abs(target - ed.scrollTop) < lh * 0.5) return; // 小抖动不动,避免逐字抖屏
-  ed.scrollTop = target;
+  if (!ed || !ed.clientWidth) return;
+  cancelAnimationFrame(typewriterFollow.frame);
+  typewriterFollow.frame = requestAnimationFrame(() => {
+    if (!S.editing || !ed.clientWidth) return;
+    const m = document.createElement('div');
+    const style = getComputedStyle(ed);
+    for (const key of ['font', 'lineHeight', 'letterSpacing', 'whiteSpace', 'overflowWrap', 'padding', 'tabSize', 'wordBreak', 'boxSizing']) m.style[key] = style[key];
+    Object.assign(m.style, { position: 'fixed', visibility: 'hidden', pointerEvents: 'none', width: ed.clientWidth + 'px', top: '0', left: '0' });
+    m.textContent = ed.value.slice(0, ed.selectionStart);
+    const marker = document.createElement('span'); marker.textContent = '\u200b';
+    m.append(marker); document.body.append(m);
+    const y = marker.offsetTop + typewriterLineHeight(ed) / 2;
+    m.remove();
+    const top = Math.max(0, Math.min(ed.scrollHeight - ed.clientHeight, y - ed.clientHeight * .38));
+    if (Math.abs(top - ed.scrollTop) > typewriterLineHeight(ed) / 2) ed.scrollTop = top;
+  });
 }
 function applyTypewriter(on) {
   S.editorTypewriter = !!on;
@@ -1956,7 +2244,10 @@ async function checkUpdate(force) {
     return null;
   }
 }
+let updateInFlight = false;
 async function runUpdate(m) {
+  if (updateInFlight || exiting) return busy();
+  updateInFlight = true;
   let off = null;
   setUpdateStatus(updStatus('upd.downloading', { p: 0 }));
   try {
@@ -1970,16 +2261,15 @@ async function runUpdate(m) {
   } catch { off = null; }
   try {
     const path = await invoke('update_download', { manifest: m });
-    setUpdateStatus(updStatus('upd.installing'));
-    await invoke('update_install', { path });
+    if (!(await requestExit(path))) { setUpdateStatus(''); return; }
     toast(t('upd.byebye'));
-    setTimeout(() => { invoke('allow_close').catch(() => {}); }, 700);
   } catch (e) {
     const msg = trErr(e);
     setUpdateStatus(updStatus('upd.failHdr', { e: msg }));
     toast(t('upd.fail') + msg);
   } finally {
-    if (off) { try { off(); } catch { /* 解绑失败忽略 */ } }
+    updateInFlight = false;
+    if (off) { try { off(); } catch { /* ignore listener cleanup */ } }
   }
 }
 async function promptUpdate(m) {
@@ -2032,7 +2322,11 @@ function updateDebugInfo() {
  * 其后半段只能是**数据**(路径 / OS 错误 / 数字),不能再留中文说明(说明都搬进下面的字典)。
  * r12f 的 E11 会把 lib.rs 里全部命令层中文错误串喂进来逐条验证,漏一条就红。 */
 const ERR_MAP = [
-  // —— 路径 / 文档 ——
+  [/^DOC_MISSING$/, 'w.missing'], [/^SAME_PATH$/, 'w.same'],
+  [/^ENCODING_LOSS$/, 'w.encoding'], [/^COPY_VERIFY_FAILED$/, 'w.checkFail'],
+  [/^DUPLICATE_NAME$/, 'err.exists'], [/^ROOTS_INVALID$/, 'w.roots'],
+  [/^(?:WRITE_BUSY|OPEN_BUSY)$/, 'w.busy'], [/^BAD_PRINT_PATH$/, 'err.badPath'],
+  [/^CONFLICT\|.*$/, 'w.changed'],
   [/^路径非法.*$/, 'err.badPath'],
   [/^路径越界.*$/, 'err.outOfCage'],
   [/^应用句柄尚未初始化$/, 'err.noAppHandle'],
@@ -2140,14 +2434,13 @@ const DOC_EXT_RE = /\.(md|markdown|mdx|txt|html|htm)$/i;
 
 function bindDragDrop() {
   if (wview && typeof wview.onDragDropEvent === 'function') {
-    let depth = 0;
     wview.onDragDropEvent((ev) => {
       const p = ev && ev.payload;
       if (!p) return;
-      if (p.type === 'enter' || p.type === 'over') { depth++; document.body.classList.add('dragover'); }
-      else if (p.type === 'leave') { if (--depth <= 0) { depth = 0; document.body.classList.remove('dragover'); } }
+      if (p.type === 'enter' || p.type === 'over') document.body.classList.add('dragover');
+      else if (p.type === 'leave' || p.type === 'cancel') document.body.classList.remove('dragover');
       else if (p.type === 'drop') {
-        depth = 0; document.body.classList.remove('dragover');
+        document.body.classList.remove('dragover');
         const paths = (p.paths || []).filter((x) => DOC_EXT_RE.test(x));
         (async () => { for (const ph of paths) await openExternal(ph); })();   // R7：多文件依次进标签页
       }
@@ -2160,9 +2453,11 @@ function bindDragDrop() {
   window.addEventListener('dragleave', () => { if (--depth2 <= 0) { depth2 = 0; document.body.classList.remove('dragover'); } });
   window.addEventListener('drop', (e) => {
     e.preventDefault(); depth2 = 0; document.body.classList.remove('dragover');
-    Array.from(e.dataTransfer.files || [])
-      .filter((f) => DOC_EXT_RE.test(f.name))
-      .forEach((f) => { const r = new FileReader(); r.onload = () => renderMarkdown(String(r.result), f.name); r.readAsText(f); });
+    // A browser File has no durable path: never replace an active tab's DOM.
+    if (!S.cur && !invoke) {
+      const f = Array.from(e.dataTransfer.files || []).find(file => DOC_EXT_RE.test(file.name));
+      if (f && f.size <= 8 * 1024 * 1024) f.text().then(md => { if (!S.cur) renderMarkdown(md, f.name); });
+    } else toast(t('toast.needDesktop'));
   });
 }
 
@@ -2190,6 +2485,7 @@ function toggleSide() {
   applySideMode(next);
 }
 function applySideMode(mode) {
+  const anchor = mode !== S.sideMode ? visibleParagraph() : null;
   const m = (mode === 'expanded' || mode === 'rail' || mode === 'hidden') ? mode : 'expanded';
   S.sideMode = m;
   S.sideCollapsed = m !== 'expanded';
@@ -2198,7 +2494,10 @@ function applySideMode(mode) {
   document.body.dataset.sideMode = m;
   document.body.classList.toggle('side-collapsed', S.sideCollapsed);
   const side = $id('side');
-  if (side) side.classList.toggle('collapsed', S.sideCollapsed);
+  if (side) { side.classList.toggle('collapsed', S.sideCollapsed); side.inert = m !== 'expanded' || S.zen; }
+  if ($id('shadowRail')) $id('shadowRail').inert = m !== 'rail' || S.zen;
+  if ($id('reader')) $id('reader').inert = !S.zen && innerWidth < 880 && m === 'expanded';
+  $id('navScrim').hidden = S.zen || m !== 'expanded' || innerWidth >= 880;
   const btn = $id('btnSideToggle');
   if (btn) {
     const lab = btn.querySelector('span'); if (lab) lab.textContent = S.sideCollapsed ? t('side.show') : t('view.hideSide');
@@ -2207,12 +2506,17 @@ function applySideMode(mode) {
   }
   const sb = $id('btnSide');
   if (sb) {
+    const previous = document.activeElement;
+    if (previous?.closest('[inert]')) sb.focus({ preventScroll: true });
+    sb.setAttribute('aria-expanded', String(m === 'expanded'));
+  }
+  if (sb) {
     sb.classList.toggle('active', m === 'expanded');
     const u = sb.querySelector('use');
     if (u) u.setAttribute('href', m === 'hidden' ? '#i-side-off' : '#i-side');
     sb.title = m === 'expanded' ? t('side.foldToMini') : (m === 'rail' ? t('side.hideCompletely') : t('side.expand'));
   }
-  syncSideTabs();
+  syncSideTabs(); restoreParagraph(anchor);
 }
 function applySideCollapsed(c) {
   applySideMode(c ? (S.sideMode === 'hidden' ? 'hidden' : 'rail') : 'expanded');
@@ -2327,13 +2631,16 @@ function autoFoldSide() {
   // v1.9.2: 880px threshold (was 640). At 640px the reader was already squeezed:
   // reader-inner 544pt (34em) + side 260 + paddings > window -> tables clipped.
   const narrow = window.innerWidth < 880;
+  if ($id('reader')) $id('reader').inert = !S.zen && narrow && !S.sideCollapsed;
+  if (S.editing) updateSplitOption();
+  $id('navScrim').hidden = S.zen || S.sideCollapsed || !narrow;
   if (!narrow) {
     sideManualLock = false;
-    if (sideAutoFolded && S.sideCollapsed) { applySideCollapsed(false); toast(t('toast.sideExpanded')); }
+    if (sideAutoFolded && S.sideCollapsed) applySideCollapsed(false);
     sideAutoFolded = false;
     return;
   }
-  if (!sideManualLock && !S.sideCollapsed) { applySideCollapsed(true); sideAutoFolded = true; toast(t('toast.sideFolded')); }
+  if (!sideManualLock && !S.sideCollapsed) { applySideCollapsed(true); sideAutoFolded = true; }
 }
 /* ==================== 窗口拖动 ==================== */
 // WebView2 不认 CSS -webkit-app-region: drag（computed 生效但系统忽略，2026-08-06 实证），
@@ -2345,7 +2652,7 @@ function bindWindowDrag() {
   const win = window.__TAURI__.window.getCurrentWindow();
   tb.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
-    if (e.target.closest('button, a, input, select, textarea, .win-ctrl')) return;
+    if (e.target.closest('button, a, input, select, textarea, .win-ctrl, .tab')) return;
     e.preventDefault();
     win.startDragging().catch(() => {});
   });
@@ -2356,8 +2663,10 @@ function bindSideResizer() {
   const resizer = $id('sideResizer');
   const side = $id('side');
   if (!resizer || !side) return;
+  let startAnchor = null;
   resizer.addEventListener('mousedown', (e) => {
     if (side.classList.contains('collapsed')) return;
+    startAnchor = visibleParagraph();
     resizeDragging = true;
     side.classList.add('no-morph');
     resizer.classList.add('dragging');
@@ -2372,6 +2681,7 @@ function bindSideResizer() {
   window.addEventListener('mouseup', () => {
     if (resizeDragging) {
       resizeDragging = false;
+      restoreParagraph(startAnchor); startAnchor = null;
       side.classList.remove('no-morph');
       resizer.classList.remove('dragging');
       document.body.style.cursor = '';
@@ -2390,6 +2700,13 @@ function applySettings() {
   document.documentElement.style.setProperty('--body-size', S.bodySize + 'px');
   document.documentElement.style.setProperty('--code-size', S.codeSize + 'px');
   document.body.dataset.theme = S.theme;
+  document.documentElement.dataset.pageStyle = S.pageStyle;
+  document.documentElement.dataset.fontPreset = S.fontPreset;
+  for (const button of $qa('[data-page-choice]')) {
+    const selected = button.dataset.pageChoice === S.pageStyle;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  }
   document.body.dataset.palette = S.palette;
   document.documentElement.dataset.palette = S.palette;
   document.documentElement.dataset.theme = S.theme;
@@ -2447,7 +2764,7 @@ function applyEnhance() {
  * alpha 不取 0:部分 DWM 版本会直接跳过 alpha=0 的 accent,玻璃会整个消失(pebrel 也踩过,故写 1)。 */
 const GLASS_DWM_ALPHA = 1; // /255 ≈ 0.4%,仅用来保住 accent 通道
 function glassSplit(conc) {
-  const total = Math.min(100, Math.max(1, Number(conc) || GLASS_CONC_DEFAULT));
+  const total = Math.min(92, Math.max(5, Number(conc) || GLASS_CONC_DEFAULT));
   return { dwm: GLASS_DWM_ALPHA, css: Math.round(total) };
 }
 /* R12b 玻璃质感:S.glass 的数值由**氛围三档预设或浓度拖动条**写入(v1.8.16 起两者并存,写同一个 conc),
@@ -2628,13 +2945,24 @@ function bindSettings() {
   $id('setThemeDark')?.addEventListener('click', () => { S.theme = 'dark'; LS.set('sr_theme', 'dark'); applySettings(); renderPaletteSwatches(); applyGlass(false); applyGlassMaterial(true); });
   $id('setThemeLight')?.addEventListener('click', () => { S.theme = 'light'; LS.set('sr_theme', 'light'); applySettings(); renderPaletteSwatches(); applyGlass(false); applyGlassMaterial(true); });
   // R12b 字号预设：一点写三围并持久化（旧滑条已删，applySettings 只做回显）
+  for (const option of $qa('[data-page-choice]')) {
+    option.onclick = () => {
+      const anchor = visibleParagraph();
+      S.pageStyle = option.dataset.pageChoice;
+      LS.set('sr_page_style', S.pageStyle);
+      applySettings();
+      if (S.editing) setEditLayout(defaultEditLayout());
+      else restoreParagraph(anchor);
+    };
+  }
   const applyFontPreset = (k) => {
     const p = FONT_PRESETS[k]; if (!p) return;
+    const anchor = visibleParagraph();
     S.fontPreset = k;
     S.h1Size = p.h1; S.bodySize = p.body; S.codeSize = p.code;
     LS.set('sr_font_preset', k);
     LS.set('sr_h1', S.h1Size); LS.set('sr_body', S.bodySize); LS.set('sr_code', S.codeSize);
-    applySettings();
+    applySettings(); restoreParagraph(anchor);
   };
   $id('setFontRead')?.addEventListener('click', () => applyFontPreset('read'));
   $id('setFontCode')?.addEventListener('click', () => applyFontPreset('code'));
@@ -2660,7 +2988,7 @@ function bindSettings() {
   // 拖动只落 CSS 变量(glassSplit 的 dwm 恒 1,浓度已不影响 DWM 份额)→ 不调 applyGlassMaterial,免得每帧打后端。
   $id('setConc')?.addEventListener('input', (e) => {
     const g = glassOn();
-    g.conc = Math.min(100, Math.max(1, Math.round(Number(e.target.value) || GLASS_CONC_DEFAULT)));
+    g.conc = Math.min(92, Math.max(5, Math.round(Number(e.target.value) || GLASS_CONC_DEFAULT)));
     g.atmos = atmosOf(g.conc);
     LS.set('sr_glass', persistGlass());
     applyGlass(false);
@@ -2738,23 +3066,47 @@ function installDragEnterNative() {
   window.addEventListener('dragover', (e) => e.preventDefault());
   window.addEventListener('drop', (e) => e.preventDefault());
 }
+let rootSeq = 0, savingRoots = false;
+async function loadLibraries() {
+  try {
+    const list = await invoke('load_roots');
+    if (!Array.isArray(list)) throw Error('ROOTS_INVALID');
+    S.roots = list; S.rootsInvalid = false; LS.set('sr_roots', list);
+  } catch {
+    S.rootsInvalid = true; toast(t('w.roots')); renderSide(); return false;
+  }
+  for (const entry of S.roots) { if (await loadRoot(entry)) return true; }
+  return true;
+}
+async function registerFolder(rootMeta) {
+  if (savingRoots) return busy();
+  if (S.rootsInvalid && !(await loadLibraries())) return false;
+  savingRoots = true;
+  try {
+    if (!(await loadRoot(rootMeta))) return false;
+    const roots = [rootMeta, ...S.roots.filter(r => normPath(r.path) !== normPath(rootMeta.path))];
+    await invoke('save_roots', { roots });
+    S.roots = roots; LS.set('sr_roots', roots); renderSide(); return true;
+  } catch (e) { toast(t('w.writeFailed') + ' ' + trErr(e)); return false; }
+  finally { savingRoots = false; }
+}
 async function onOpenFolder() {
-  if (!(await confirmLeaveEdit())) return;   // 2026-10-25:换库前也要问(此前直接 loadRoot,脏内容静默留/丢)
   const p = await invoke('pick_folder').catch(() => null);
-  if (!p) return toast(t('toast.noFolder'));
-  const rootMeta = { id: 'r' + Date.now(), name: p.name, path: p.path };
-  S.roots = S.roots.filter((r) => r.path !== p.path);
-  S.roots.unshift(rootMeta);
-  LS.set('sr_roots', S.roots);
-  invoke('save_roots', { roots: S.roots }).catch(() => {});
-  await loadRoot(rootMeta);
+  if (!p) return false;
+  return registerFolder({ id: 'r' + Date.now(), name: p.name, path: p.path });
 }
 async function loadRoot(rootMeta) {
+  const seq = ++rootSeq;
   try {
     const scan = await invoke('list_md_tree', { root: rootMeta.path });
+    if (seq !== rootSeq) return false;
+    if (S.offlineRoot?.path === rootMeta.path) S.offlineRoot = null;
     S.root = { scan, rootPath: rootMeta.path, name: rootMeta.name };
-    setView('tree');
-  } catch (e) { toast(t('toast.readDirFail') + trErr(e)); }
+    setView('tree'); syncWorkspace(); return true;
+  } catch (e) {
+    if (seq === rootSeq) { S.offlineRoot = rootMeta; renderSide(); toast(t('toast.readDirFail') + trErr(e)); }
+    return false;
+  }
 }
 async function pickOpenFile() {
   if (!invoke) return;
@@ -2762,7 +3114,186 @@ async function pickOpenFile() {
   if (f) openExternal(f.path);
 }
 
+/* Reading and writing share the same document state, not the same rendered DOM.
+ * The source textarea stays native: no editor framework and no web dependencies. */
+let previewTimer = 0, editLayout = 'source', previewVersion = -1, progressFrame = 0;
+let mirrorFrame = 0;
+function scrollBehavior() { return matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'; }
+function ignoreGlobalKey(e) {
+  return e.defaultPrevented || e.isComposing || exiting || !!document.querySelector('dialog[open]');
+}
+function readerProgress() {
+  const rd = $id('readerInner'), range = rd.scrollHeight - rd.clientHeight;
+  return range > 1 ? Math.round(Math.max(0, Math.min(1, rd.scrollTop / range)) * 100) : 100;
+}
+function updateProgress() {
+  if (progressFrame) return;
+  progressFrame = requestAnimationFrame(() => {
+    progressFrame = 0;
+    const el = $id('readProgress');
+    if (!el || !S.cur || S.editing) return;
+    const pct = readerProgress() + '%';
+    el.querySelector('b').style.width = pct;
+    el.querySelector('output').textContent = pct;
+    const rail = $id('chapterRail');
+    const steps = [...rail.children];
+    if (!steps.length) return;
+    const y = $id('readerInner').getBoundingClientRect().top + 52;
+    let k = 0;
+    steps.forEach((b, i) => {
+      const target = document.getElementById(b.dataset.jump);
+      if (target && (target.getBoundingClientRect().top <= y || pct === '100%')) k = i;
+    });
+    steps.forEach((b, i) => { b.classList.toggle('active', k === i); b.setAttribute('aria-current', k === i ? 'location' : 'false'); });
+  });
+}
+function renderChapterRail() {
+  const el = $id('chapterRail'); el.replaceChildren();
+  const chapters = S.toc.filter(h => h.level <= 2);
+  if (chapters.length > 1 && chapters.length <= 10) {
+    for (const h of chapters) {
+      const b = document.createElement('button');
+      b.dataset.jump = h.id; b.title = h.text; b.setAttribute('aria-label', h.text);
+      b.onclick = () => jumpToAnchor(h.id); el.append(b);
+    }
+  }
+  updateProgress();
+}
+function syncWorkspace() {
+  const tab = activeTab(), writing = !!tab && S.editing;
+  $id('workbench').hidden = !writing; $id('editMode').hidden = !writing;
+  $id('dockRead').disabled = !tab;
+  $id('dockRead').setAttribute('aria-pressed', String(!writing));
+  $id('dockEdit').setAttribute('aria-label', t(writing ? 'edit.save' : 'edit.edit'));
+  $id('dockSaveAs').setAttribute('aria-label', t('file.saveAs'));
+  $id('dockRead').classList.toggle('active', !writing && !!tab);
+  $id('dockSaveAs').hidden = !writing;
+  $id('dockExport').disabled = !tab;
+  $id('readProgress').hidden = $id('chapterRail').hidden = !tab || writing;
+  $id('diskChanged').hidden = !tab?.stale;
+  $id('topFavorite').setAttribute('aria-pressed', String(!!tab && isFavorited(tab.abs)));
+  $id('topCreate').disabled = !S.root;
+  if (!tab) return;
+  const dot = $q('#tabBar .active .tab-dirty');
+  if (dot) dot.hidden = !dirtyTab(tab);
+  const state = $id('workState');
+  const key = tab.saving ? 'w.saving' : tab.stale ? 'w.stale' : dirtyTab(tab) ? 'w.edit' : 'w.saved';
+  if (state.textContent !== t(key)) state.textContent = t(key);
+  state.dataset.state = key.split('.')[1];
+  if (writing) {
+    const fmt = tab.format;
+    $id('textFormat').textContent = fmt ? fmt.encoding + '   ' + (fmt.crlf ? 'CRLF' : 'LF') + '   ' + (fileName(tab.abs).split('.').pop() || '').toUpperCase() : '';
+    redrawMirror();
+  } else updateProgress();
+}
+function redrawMirror() {
+  if (mirrorFrame) return;
+  mirrorFrame = requestAnimationFrame(() => {
+    mirrorFrame = 0;
+    const ed = $id('editor'), m = $id('editMirror'), pad = ed.parentElement;
+    if (!S.editing || !ed.clientWidth) return;
+    const large = ed.value.length > 110000;
+    const before = ed.value.slice(0, ed.selectionStart);
+    const line = 1 + (before.match(/\n/g) || []).length;
+    $id('caretPos').textContent = 'Ln ' + line + ',  Col ' + (ed.selectionStart - before.lastIndexOf('\n'));
+    if (large || (ed.value.match(/\n/g) || []).length > 1800) {
+      pad.classList.remove('numbered'); m.replaceChildren(); return;
+    }
+    pad.classList.add('numbered');
+    m.style.width = ed.clientWidth + 'px';
+    if (m.docText !== ed.value || !m.children.length) {
+      m.docText = ed.value;
+      const frag = document.createDocumentFragment();
+      for (const row of ed.value.split('\n')) {
+        const r = document.createElement('div');
+        r.className = /^#{1,6}\s/.test(row) ? 'src-title' : /^>\s/.test(row) ? 'src-quote' : /^!?\[.+\]\(/.test(row) ? 'src-link' : '';
+        r.textContent = row || '\u200b'; frag.append(r);
+      }
+      m.replaceChildren(frag);
+    }
+    m.querySelector('.line-now')?.classList.remove('line-now');
+    m.children[line - 1]?.classList.add('line-now');
+    m.style.transform = 'translateY(' + -ed.scrollTop + 'px)';
+  });
+}
+function canSplitEdit() {
+  return innerWidth >= 1020 && $id('reader').clientWidth >= 760;
+}
+function defaultEditLayout() {
+  return S.pageStyle === 'studio' && canSplitEdit() ? 'split' : 'source';
+}
+function updateSplitOption() {
+  const available = canSplitEdit();
+  $q('#editMode [data-layout="split"]').hidden = !available;
+  if (!available && S.editing && editLayout === 'split') setEditLayout('source');
+}
+function setEditLayout(layout) {
+  editLayout = layout === 'split' && !canSplitEdit() ? 'source' : layout;
+  $id('workbench').dataset.view = editLayout;
+  $qa('[data-layout]').forEach(el => el.setAttribute('aria-pressed', String(el.dataset.layout === editLayout)));
+  redrawMirror();
+  schedulePreview(true);
+}
+function schedulePreview(immediate = false) {
+  clearTimeout(previewTimer);
+  const tab = activeTab(), gen = versionOf(tab);
+  if (!S.editing || !tab) return;
+  previewTimer = setTimeout(() => {
+    if (!current(tab) || !S.editing || gen !== versionOf(tab)) return;
+    const md = $id('editor').value;
+    renderStatusBar(md);
+    if (editLayout === 'source') return;
+    const preview = $id('draftPreview');
+    $id('manualPreview').hidden = immediate || md.length <= 110000;
+    if (!immediate && md.length > 110000) return;
+    if (previewVersion === gen && preview.documentOwner === tab && !immediate) return;
+    const top = preview.documentOwner === tab ? preview.scrollTop : 0;
+    const { body } = createArticle(md, tab.abs);
+    body.querySelectorAll('[id]').forEach(n => n.removeAttribute('id'));
+    preview.replaceChildren(body);
+    preview.scrollTop = top; preview.documentOwner = tab; previewVersion = gen;
+  }, immediate ? 0 : 170);
+}
+function formatSelection(kind) {
+  const ed = $id('editor');
+  if (!S.editing || ed.readOnly || exiting) return;
+  const a = ed.selectionStart, b = ed.selectionEnd, start = ed.value.lastIndexOf('\n', a - 1) + 1;
+  pushUndo(ed.value);
+  if (kind === 'bold') {
+    ed.setRangeText('**' + ed.value.slice(a, b) + '**', a, b, 'select'); ed.setSelectionRange(a + 2, b + 2);
+  } else ed.setRangeText(kind === 'heading' ? '## ' : '> ', start, start, 'end');
+  prevEditValue = ed.value; recomputeDirty(); ed.focus();
+}
+async function returnToReading() {
+  const tab = activeTab();
+  if (!S.editing || !tab || !await confirmLeaveEdit() || !current(tab)) return;
+  if (S.editing) { stashHist(); leaveEdit(); }
+  tab.editing = false; tab.draft = null; tab.editDirty = false;
+  renderMarkdown(tab.raw, tab.abs); renderTabs();
+  if (tab.stale) refreshCurrent(true);
+}
 function wire() {
+  $id('topCreate').onclick = () => newDoc();
+  $id('sidebarOpen').onclick = onOpenFolder;
+  $id('sidebarSettings').onclick = $id('previewFont').onclick = () => $id('btnSettings').click();
+  $id('topFavorite').onclick = () => { if (S.cur) { toggleFavorite(S.cur.abs); syncWorkspace(); if (S.view === 'tree') renderSide(); } };
+  $id('navScrim').onclick = () => applySideMode('rail');
+  $id('sourceUndo').onclick = doUndo; $id('sourceRedo').onclick = doRedo;
+  $id('dockRead').onclick = returnToReading;
+  $id('dockSaveAs').onclick = saveAsDoc;
+  $id('dockExport').onclick = () => exportCurrentHtml();
+  $id('diskChanged').onclick = () => S.editing ? saveTab(activeTab(), true) : refreshCurrent();
+  $id('manualPreview').onclick = () => schedulePreview(true);
+  $id('draftPreview').addEventListener('click', e => {
+    const a = e.target.closest('a[href]');
+    if (a) { e.preventDefault(); const path = a.getAttribute('href'); if (/^https?:\/\//i.test(path) && invoke) invoke('open_any', { path }).catch(() => {}); }
+  });
+  $qa('[data-layout]').forEach(el => { el.onclick = () => setEditLayout(el.dataset.layout); });
+  $qa('[data-format]').forEach(el => { el.onclick = () => formatSelection(el.dataset.format); });
+  ['keyup', 'click', 'select', 'selectionchange', 'compositionend'].forEach(key => $id('editor').addEventListener(key, redrawMirror));
+  $id('editor').addEventListener('scroll', () => { $id('editMirror').style.transform = 'translateY(' + -$id('editor').scrollTop + 'px)'; }, { passive: true });
+  new ResizeObserver(redrawMirror).observe($id('editor'));
+  new ResizeObserver(updateSplitOption).observe($id('reader'));
   $id('btnOpenFolder').addEventListener('click', onOpenFolder);
   $id('sideEmptyOpenFolder')?.addEventListener('click', onOpenFolder);
   $id('btnOpenFile').addEventListener('click', pickOpenFile);
@@ -2801,7 +3332,7 @@ function wire() {
   $id('dockReveal')?.addEventListener('click', () => revealInFolder());
   $id('dockCopyPath')?.addEventListener('click', () => copyFilePath());
   $id('dockEdit')?.addEventListener('click', () => { if (!S.cur) return; if (S.editing) saveEdit(); else enterEdit(); });
-  $id('dockFind')?.addEventListener('click', () => { if (isFindOpen()) closeFind(); else openFind(); });
+  $id('dockFind').addEventListener('click', () => { if (S.editing) return openEditFind(); if (isFindOpen()) closeFind(); else openFind(); });
   $id('dockFav')?.addEventListener('click', () => { if (S.cur) toggleFavorite(S.cur.abs); });
   $id('dockPin')?.addEventListener('click', () => applyDockPin(!S.dockPinned));
   $id('setDockPinOn')?.addEventListener('click', () => applyDockPin(true));
@@ -2836,8 +3367,8 @@ function wire() {
   $id('btnUndo')?.addEventListener('click', () => { if (S.editing) doUndo(); });
   $id('btnRedo')?.addEventListener('click', () => { if (S.editing) doRedo(); });
   $id('editor')?.addEventListener('keydown', (e) => {
-    // Tab 缩进(此前按 Tab 会把焦点跳出去 —— 编辑里最反直觉的一处)
-    if (e.key === 'Tab') {
+    if (e.isComposing || exiting) return;
+    if (e.key === 'Tab' && !(e.ctrlKey || e.metaKey || e.altKey)) {
       e.preventDefault();
       const ed = $id('editor');
       const s = ed.selectionStart, en = ed.selectionEnd;
@@ -2860,20 +3391,21 @@ function wire() {
       recomputeDirty();
       pushUndo(prevEditValue);
       prevEditValue = ed.value;
-      renderTabs();
+      syncWorkspace();
       return;
     }
     if (!(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
     if (k === 'z') { e.preventDefault(); if (e.shiftKey) doRedo(); else doUndo(); }
     else if (k === 'y') { e.preventDefault(); doRedo(); }
-    else if (k === 's') { e.preventDefault(); saveEdit(); }   // 2026-10-25:编辑态补上 Ctrl+S(此前根本没有保存快捷键)
-    else if (k === 'h') { e.preventDefault(); openEditFind(); } // 编辑态查找替换(阅读态的 Ctrl+F 是另一套)
+    else if (k === 's') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) saveAsDoc(); else saveEdit(); }
+    else if (k === 'h' || k === 'f') { e.preventDefault(); openEditFind(); }
   });
-  $id('editor')?.addEventListener('input', () => {
-    if (histLock) return; // doUndo/doRedo 编程赋值不记历史(防栈污染/弹跳)
-    recomputeDirty(); pushUndo(prevEditValue); prevEditValue = $id('editor').value;
-    renderTabs();   // R7:即时点亮 tab 脏点
+  $id('editor')?.addEventListener('compositionstart', () => { lastHistT = 0; });
+  $id('editor')?.addEventListener('compositionend', () => { lastHistT = 0; schedulePreview(); });
+  $id('editor')?.addEventListener('input', e => {
+    if (histLock || !S.editing) return;
+    recomputeDirty(); pushUndo(prevEditValue, e.inputType || 'insertText'); prevEditValue = $id('editor').value;
     typewriterFollow();
   });
   // 光标移动(点选/方向键/回车)也要跟随:打字机模式下这几条路径同样会跑出视口
@@ -2892,12 +3424,13 @@ function wire() {
     const abs = absOfRel(rel);
     if (!abs) return;
     const fav = isFavorited(abs);
+    const target = { abs, relPos: rel, rootPath: S.root.rootPath };
     showCtxMenu(e.clientX, e.clientY, [
       { label: t('ctx.open'), fn: () => openInRoot(rel) },
       { label: t('file.revealFolder'), fn: () => revealInFolder(abs) },
       { label: t('file.copyPath'), fn: () => copyFilePath(abs) },
-      { label: t('file.rename'), fn: () => { openInRoot(rel).then(() => renameDoc()); } },
-      { label: t('ctx.delete'), fn: () => { openInRoot(rel).then(() => deleteDoc()); } },
+      { label: t('file.rename'), fn: () => renameDoc(target) },
+      { label: t('ctx.delete'), fn: () => deleteDoc(target) },
       { label: t('ctx.newDoc'), fn: () => newDoc() },
       fav ? { label: t('ctx.unfav'), fn: () => toggleFavorite(abs) } : { label: t('ctx.fav'), fn: () => toggleFavorite(abs) },
     ]);
@@ -2940,10 +3473,12 @@ function wire() {
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeCtxMenu(); closeDrawers(); showPanel(null); closeEditFind(); } });
   // R7 标签页快捷键:Ctrl+W 关当前,Ctrl+Tab / Ctrl+Shift+Tab 轮切(浏览器同感;编辑框内同样生效)
   document.addEventListener('keydown', (e) => {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    if (ignoreGlobalKey(e) || !(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
     if (k === 'w') { e.preventDefault(); if (S.activeKey) closeTab(S.activeKey); }
     else if (k === 'tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); }
+    else if (S.editing && k === 's' && !e.shiftKey) { e.preventDefault(); saveEdit(); }
+    else if (S.editing && k === 'h') { e.preventDefault(); openEditFind(); }
     else if (k === 'n' && !e.shiftKey) { e.preventDefault(); newDoc(); }
     else if (k === 'o' && !e.shiftKey) { e.preventDefault(); pickOpenFile(); }
     else if (k === 'o' && e.shiftKey) { e.preventDefault(); onOpenFolder(); }
@@ -2952,9 +3487,11 @@ function wire() {
   });
   // F2 重命名 / Delete 删除(只在非编辑态生效:编辑框里的 F2、Delete 是文本操作)
   document.addEventListener('keydown', (e) => {
-    if (S.editing) return;
-    if (e.key === 'F2') { e.preventDefault(); renameDoc(); }
-    else if (e.key === 'Delete' && S.cur) { e.preventDefault(); deleteDoc(); }
+    if (S.editing || ignoreGlobalKey(e) || e.target?.closest?.('input,textarea,select,[contenteditable],dialog')) return;
+    const rel = e.target?.closest?.('.tree-item.file')?.dataset?.rel;
+    const target = rel && S.root ? { abs: absOfRel(rel), relPos: rel, rootPath: S.root.rootPath } : undefined;
+    if (e.key === 'F2') { e.preventDefault(); renameDoc(target); }
+    else if (e.key === 'Delete' && (S.cur || target)) { e.preventDefault(); deleteDoc(target); }
   });
   $id('setTbIcon')?.addEventListener('click', () => { S.toolbarMode = 'icon'; LS.set('sr_tb_mode', 'icon'); applyToolbarMode(); });
   $id('setTbText')?.addEventListener('click', () => { S.toolbarMode = 'text'; LS.set('sr_tb_mode', 'text'); applyToolbarMode(); });
@@ -2963,9 +3500,11 @@ function wire() {
     toast(t('toast.sysSettingsOpened'));
     refreshFileAssoc();
   });
-  $id('reader').addEventListener('scroll', () => {
+  $id('readerInner').addEventListener('scroll', () => {
     clearTimeout(rememberScroll._t);
-    rememberScroll._t = setTimeout(() => { rememberScroll(); highlightCurrentToc(); }, 120);
+    updateProgress();
+    const tab = activeTab();
+    rememberScroll._t = setTimeout(() => { if (current(tab) && !S.editing) { rememberScroll(); highlightCurrentToc(); } }, 120);
   });
   bindDragDrop();
   installDragEnterNative();
@@ -3050,8 +3589,7 @@ async function boot() {
   window.addEventListener('load', layoutToolbar);
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => layoutToolbar());
   if (!invoke) { toast(t('toast.needDesktop')); return; }
-  S.roots = await invoke('load_roots').catch(() => []);
-  if (S.roots.length) await loadRoot(S.roots[0]);
+  await loadLibraries();
   /* 干净启动是默认(用户 2026-11-09 要求):上次那排标签留在 localStorage 里不动,
    * 但这次不摆回来 —— 左边「最近打开」本身就是历史入口,不需要拿标签栏当历史用。
    * 想恢复旧行为:设置 → 启动时还原来开的标签页。外链/命令行打开的文件照旧走 pending_open。 */
@@ -3064,21 +3602,16 @@ async function boot() {
     if (!S.tabs.length) renderEmpty();
   }
   if (listen) {
-    try { listen('open-file', (e) => { if (e && typeof e.payload === 'string') openExternal(e.payload); }); } catch {}
-    // 关窗守卫:后端 CloseRequested 只发事件不真关;这里先处理未保存内容,再放行 allow_close。
     try {
-      listen('close-requested', async () => {
-        if (!anyDirty()) { invoke('allow_close').catch(() => {}); return; }
-        const a = await askUnsaved();
-        if (a === 'cancel') return;                       // 用户要留下自己处理
-        if (a === 'save' && !(await saveAllDirty())) return; // 存失败就别关
-        invoke('allow_close').catch(() => {});
-      });
-    } catch {}
+      await listen('open-file', e => { if (e && typeof e.payload === 'string') openExternal(e.payload); });
+      await listen('close-requested', () => requestExit().catch(e => toast(trErr(e))));
+    } catch (e) { toast(trErr(e)); }
   }
   try {
     const pending = await invoke('pending_open');
-    if (pending && typeof pending === 'string') openExternal(pending);
+    for (const path of Array.isArray(pending) ? pending : [pending]) {
+      if (typeof path === 'string' && path) await openExternal(path);
+    }
   } catch {}
 }
 document.addEventListener('DOMContentLoaded', boot);
@@ -3095,6 +3628,59 @@ document.addEventListener('DOMContentLoaded', boot);
 const LANGS = ['zh', 'en', 'ja'];
 // 键 → [中文, English, 日本語]
 const I18N = {
+  'w.saving': ["正在保存…","Saving…","保存中…"],
+  'w.saved': ["已保存","Saved","保存済み"],
+  'w.edit': ["未保存","Unsaved","未保存"],
+  'w.read': ["阅读","Read","読む"],
+  'w.source': ["原文","Source","原稿"],
+  'w.preview': ["预览","Preview","プレビュー"],
+  'w.split': ["对照","Split","並べる"],
+  'w.local': ["仅本地","Local","ローカル"],
+  'w.stale': ["磁盘有新版本","File changed","外部で変更"],
+  'w.external': ["对比版本","Compare","比較する"],
+  'w.keep': ["保留两份","Keep both","両方残す"],
+  'w.back': ["继续编辑","Keep editing","編集を続ける"],
+  'w.disk': ["磁盘版本","On disk","ディスク"],
+  'w.mine': ["我的草稿","My draft","現在の下書き"],
+  'w.line': ["第 {n} 行起","From line {n}","{n} 行目から"],
+  'w.confirm': ["原文件中的外部修改将被你的草稿替换。","The draft will replace the external changes on disk.","外部からの変更を下書きで上書きします。"],
+  'w.copyDone': ["副本已保存：{name}。原文件未改动。","Saved a copy: {name}. Original untouched.","コピーを保存：{name}。原本は変更されていません。"],
+  'w.changed': ["内容又有变化，请核对最新版本。","Changed again. Review the latest version.","さらに変更されました。再度ご確認ください。"],
+  'w.busy': ["文稿操作尚未完成，请稍后再试。","A file operation is in progress. Try again shortly.","ファイル操作の完了後にやり直してください。"],
+  'w.asDraft': ["导出当前草稿，不会写回原文件。","Export the current draft without saving the original.","下書きを書き出します。元のファイルは変更しません。"],
+  'w.conflict': ["原稿与磁盘上的文件不同","The file changed on disk","ファイルが外部で変更されました"],
+  'w.keepHint': ["保留两份会在原目录另存一份草稿，原文件不变。","Keep both creates a separate draft beside the unchanged original.","両方残すと元のファイルを変更せず下書きを同じフォルダーにコピーします。"],
+  'w.destDirty': ["目标文件有未保存的改动，请先处理。","The destination has unsaved changes.","保存先に未保存の変更があります。"],
+  'w.name': ["文件名不带扩展名时自动补 .md","A name without an extension gets .md.","拡張子のない名前には .md を追加します。"],
+  'w.same': ["请选择不同的文件名。","Pick a different file name.","別のファイル名を選択してください。"],
+  'w.encoding': ["原编码无法无损写回，请另存为 UTF-8。","Cannot save losslessly. Save a copy as UTF-8.","元の文字コードでは保存できません。UTF-8 のコピーを作成してください。"],
+  'w.checkFail': ["未能核对保存结果，草稿仍保留。","Could not verify the copy. Draft retained.","保存を確認できませんでした。下書きを保持します。"],
+  'w.roots': ["文库记录无法读取，未覆盖原记录。","Could not read the library list. The original was preserved.","ライブラリ一覧の読込に失敗しました。元の一覧は保持されます。"],
+  'w.missing': ["原文件已移走，可将当前文稿另存为新文件。","Original missing. Save a copy to a new location.","元のファイルがありません。別名で保存してください。"],
+  'w.watch': ["外部变更监听不可用，请手动刷新。","File watching unavailable. Refresh manually.","変更の監視ができません。手動で更新してください。"],
+  'w.previewLimit': ["长文已暂停实时预览。点击预览时更新。","Large draft: choose Preview to refresh.","長文のため自動更新を停止中。プレビューで更新します。"],
+  'w.encodingAs': ["保留原编码","Preserve encoding","文字コードを保持"],
+  'w.encodeAsk': ["选择副本的编码","Copy encoding","コピーの文字コード"],
+  'w.copyReplace': ["替换目标文件？","Replace destination?","保存先を置き換えますか？"],
+  'w.outTitle': ["导出哪个版本？","Which version should be exported?","どの版を書き出しますか？"],
+  'w.outDraft': ["导出当前草稿","Export draft","下書き"],
+  'w.outDisk': ["导出已保存版","Export saved version","保存済みの版"],
+  'w.skipped': ["跳过 {n} 个不可读或超限项目","{n} unavailable or oversized entries skipped","読込不可・上限超過 {n} 件を除外"],
+  'w.truncated': ["目录扫描已到上限","Folder scan limit reached","読込上限に達しました"],
+  'w.retry': ["重新载入","Retry","再試行"],
+  'w.listen': ["位置","Position","現在位置"],
+  'w.sidebar': ["文库","Library","ライブラリ"],
+  'w.faves': ["收藏","Favorites","お気に入り"],
+  'w.utf': ["另存副本","Save a copy","コピーを保存"],
+  'w.moved': ["定位新文件","Locate file","ファイルを探す"],
+  'w.live': ["实时预览","Live preview","ライブプレビュー"],
+  'w.limit': ["预览已暂停，点击这里更新","Preview paused · refresh","プレビューを更新"],
+  'w.heading': ["二级标题","Heading 2","見出し 2"],
+  'w.quote': ["引用","Quote","引用"],
+  'w.strong': ["加粗","Bold","太字"],
+  'w.table': ["横向滚动表格","Scrollable table","横スクロール表"],
+  'w.missingMedia': ["有 {n} 个本地媒体未嵌入，分享前请检查。","{n} media files could not be embedded. Check before sharing.","メディア {n} 件を埋め込めませんでした。共有前にご確認ください。"],
+  'w.writeFailed': ["文库未保存，请重试。","Library not saved. Please retry.","保存できませんでした。もう一度お試しください。"],
   'menu.file': ['文件', 'File', 'ファイル'],
   'menu.edit': ['编辑', 'Edit', '編集'],
   'menu.view': ['视图', 'View', '表示'],
@@ -3105,7 +3691,7 @@ const I18N = {
   'file.openFolder': ['打开文件夹', 'Open folder', 'フォルダを開く'],
   'file.openFile': ['打开文件', 'Open file', 'ファイルを開く'],
   'file.exportHtml': ['导出 HTML', 'Export HTML', 'HTML 書き出し'],
-  'file.print': ['打印 / 存 PDF', 'Print / Save as PDF', '印刷 / PDF 保存'],
+  'file.print': ['在浏览器中打印', 'Print in browser', 'ブラウザーで印刷'],
   'file.new': ['新建文档', 'New document', '新規ドキュメント'],
   'file.saveAs': ['另存为...', 'Save as...', '名前を付けて保存...'],
   'file.rename': ['重命名...', 'Rename...', '名前を変更...'],
@@ -3164,6 +3750,9 @@ const I18N = {
   's.theme.csUnderline': ['下划线', 'Underline', '下線'],
   's.theme.csBare': ['无痕', 'Plain', '装飾なし'],
   's.theme.csPlate': ['薄底', 'Faint base', '薄い下地'],
+  's.theme.pageStyle': ['工作区', 'Workspace', 'ワークスペース'],
+  's.theme.studio': ['排版', 'Studio', '誌面'],
+  's.theme.classic': ['经典', 'Classic', 'クラシック'],
   's.theme.theme': ['主题', 'Theme', 'テーマ'],
   's.theme.palette': ['配色方案', 'Palette', '配色'],
   's.theme.lang': ['界面语言', 'Language', '表示言語'],
@@ -3394,7 +3983,7 @@ const I18N = {
   's.file.assocSet': ['设为默认打开...', 'Set as default...', '既定に設定...'],
   's.file.currentDesc': ['系统当前 .md 默认程序', 'The current .md handler in the system', 'システム上の .md 既定アプリ'],
   's.file.exportDesc': ['导出为独立 HTML,再交给浏览器打印成 PDF', 'Exports a standalone HTML, then hands it to the browser to print as PDF', '単体 HTML を書き出し、ブラウザで PDF 印刷します。'],
-  's.file.printBtn': ['打印', 'Print', '印刷'],
+  's.file.printBtn': ['在浏览器中打印', 'Print in browser', 'ブラウザーで印刷'],
   // ── 设置页:快捷键 / 关于
   's.keys.find': ['文内查找(Enter 下一个 / Shift+Enter 上一个)', 'Find in document (Enter for next, Shift+Enter for previous)', '文書内検索(Enter で次 / Shift+Enter で前)'],
   's.keys.focus': ['专注模式开关', 'Toggle focus mode', '集中モードの切替'],
@@ -3845,7 +4434,7 @@ function openFind() {
 }
 function closeFind() {
   const f = $id('findBar'); if (f) f.hidden = true;
-  const rd = $id('reader');
+  const rd = $id('readerInner');
   const back = S.find.scrollTop;
   clearFindMarks();
   S.find.hits = []; S.find.idx = -1; S.find.q = '';
@@ -3866,8 +4455,8 @@ function clearFindMarks() {
 function runFind(q) {
   clearFindMarks();
   S.find.hits = []; S.find.idx = -1; S.find.q = q || '';
-  if (S.find.scrollTop === undefined) S.find.scrollTop = $id('reader') ? $id('reader').scrollTop : 0;
-  const body = $q('.markdown-body');
+  if (S.find.scrollTop === undefined) S.find.scrollTop = $id('readerInner') ? $id('readerInner').scrollTop : 0;
+  const body = $q('#readerInner .markdown-body');
   const count = $id('findCount');
   if (!body || !q || q.trim() === '') { if (count) count.textContent = '0/0'; return; }
   const marks = [];
@@ -3877,31 +4466,33 @@ function runFind(q) {
     const ranges = findRanges(joined, q);
     if (ranges === null) { if (count) count.textContent = '0/0'; toast(t('find.badRegex')); return; }
     if (!ranges.length) continue;
+    const groups = ranges.map(() => []);
     let off = 0;
     nodes.forEach((node, k) => {
       const len = texts[k].length;
       const local = [];
-      for (const [s, e] of ranges) {
+      for (const [index, [s, e]] of ranges.entries()) {
         const a = Math.max(s, off) - off;
         const b = Math.min(e, off + len) - off;
-        if (b > a) local.push([a, b]);
+        if (b > a) local.push([a, b, index]);
       }
       off += len;
       if (!local.length) return;
       const frag = document.createDocumentFragment();
       let cur = 0;
-      for (const [a, b] of local) {
+      for (const [a, b, index] of local) {
         if (a > cur) frag.appendChild(document.createTextNode(texts[k].slice(cur, a)));
         const mk = document.createElement('mark');
         mk.className = 'srh-hit';
         mk.textContent = texts[k].slice(a, b);
         frag.appendChild(mk);
-        marks.push(mk);
+        groups[index].push(mk);
         cur = b;
       }
       if (cur < texts[k].length) frag.appendChild(document.createTextNode(texts[k].slice(cur)));
       if (node.parentNode) node.parentNode.replaceChild(frag, node);
     });
+    marks.push(...groups.filter(group => group.length));
   }
   S.find.hits = marks;
   if (marks.length) gotoFind(0);
@@ -3912,10 +4503,10 @@ function gotoFind(i) {
   const count = $id('findCount');
   if (!hits.length) { if (count) count.textContent = '0/0'; return; }
   const n = ((i % hits.length) + hits.length) % hits.length;
-  hits.forEach((mk, k) => mk.classList.toggle('now', k === n));
+  hits.forEach((group, k) => group.forEach(mk => mk.classList.toggle('now', k === n)));
   S.find.idx = n;
   if (count) count.textContent = (n + 1) + '/' + hits.length;
-  try { hits[n].scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch { hits[n].scrollIntoView(); }
+  hits[n][0].scrollIntoView({ block: 'center', behavior: scrollBehavior() });
 }
 function findStep(d) { gotoFind((S.find.idx < 0 ? 0 : S.find.idx + d)); }
 
@@ -3938,6 +4529,9 @@ function renderSearch(side) {
   let timer = 0;
   inp.addEventListener('input', () => {
     S.search.q = inp.value;
+    S.search.seq = (S.search.seq || 0) + 1;
+    S.search.hits = []; S.search.skipped = 0;
+    list.replaceChildren(); meta.textContent = inp.value.trim() ? t('sys.reading') : t('search.hint');
     clearTimeout(timer);
     timer = setTimeout(runLibrarySearch, 280);
   });
@@ -3964,6 +4558,7 @@ function renderSearchResults() {
     meta.textContent = S.search.q
       ? (hits.length ? t('search.hitsFiles', { f: groups.size, n: hits.length }) : t('search.none'))
       : t('search.hint');
+    if (S.search.skipped) meta.textContent += ' · ' + t('w.skipped', { n: S.search.skipped });
   }
   groups.forEach((rows, key) => {
     rows.sort((a, b) => (a.line || 0) - (b.line || 0));
@@ -3997,28 +4592,48 @@ function renderSearchResults() {
 }
 async function runLibrarySearch() {
   const q = String(S.search.q || '').trim();
+  const seq = S.search.seq = (S.search.seq || 0) + 1;
+  const valid = () => seq === S.search.seq && String(S.search.q || '').trim() === q;
   const meta = $id('libSearchMeta');
   if (!invoke) return;
+  S.search.skipped = 0;
   if (!q) { S.search.hits = []; renderSearchResults(); return; }
   if (meta) meta.textContent = t('sys.reading');
   try {
-    const hits = await invoke('search_library', { query: q, limit: 200 });
-    S.search.hits = Array.isArray(hits) ? hits : [];
+    const result = await invoke('search_library', { query: q, limit: 200, summary: true });
+    if (!valid()) return;
+    S.search.hits = Array.isArray(result) ? result : (result.hits || []);
+    S.search.skipped = result.skipped || 0;
   } catch (e) {
-    S.search.hits = [];
+    if (!valid()) return;
+    S.search.hits = []; renderSearchResults();
     if (meta) meta.textContent = String(trErr(e));
     return;
   }
-  if (String(S.search.q).trim() !== q) return;   // 过期结果丢弃
   renderSearchResults();
 }
 async function jumpToHit(h) {
-  await openExternal(h.path);
-  setTimeout(() => {
-    openFind();
-    const inp = $id('findInput');
-    if (inp) { inp.value = S.search.q; runFind(S.search.q); }
-  }, 420);
+  const q = S.search.q.trim();
+  if (!q || !await openExternal(h.path) || normPath(S.cur?.abs) !== normPath(h.path)) return;
+  const raw = normText(S.cur.raw), lines = raw.split('\n');
+  const index = Math.max(0, (h.line || 1) - 1);
+  const prefix = lines.slice(0, index).join('\n');
+  if (S.editing) {
+    openEditFind(); $id('editFindQ').value = q;
+    const pos = prefix.length + (index ? 1 : 0);
+    $id('editor').setSelectionRange(Math.max(0, pos - 1), Math.max(0, pos - 1));
+    editFindRun(1); return;
+  }
+  for (const id of ['findCase', 'findRegex', 'findWord']) $id(id)?.classList.remove('active');
+  Object.assign(S.find, { cs: false, re: false, ww: false });
+  $id('findInput').value = q; openFind();
+  if (!S.find.hits.length) return;
+  const ordinal = prefix.toLowerCase().split(q.toLowerCase()).length - 1;
+  const line = lines[index]?.trim().toLowerCase();
+  const byText = S.find.hits.map((g, i) => ({ i, text: g[0].closest('p,h1,h2,h3,h4,h5,h6,li,pre,td')?.textContent.trim().toLowerCase() }));
+  const matches = byText.filter(v => v.text === line || (line && v.text?.includes(line)));
+  const nearest = matches.sort((a, b) => Math.abs(a.i - ordinal) - Math.abs(b.i - ordinal))[0];
+  gotoFind(nearest ? nearest.i : Math.min(ordinal, S.find.hits.length - 1));
 }
 
 /* ---------------- 专注 / 无干扰 ---------------- */
@@ -4029,18 +4644,20 @@ function setFocusMode(on) {
 }
 function setZenMode(on) {
   S.zen = !!on;
-  applyEnhance();
+  applyEnhance(); applySideMode(S.sideMode);
   if (S.zen) toast(t('zen.hintShort'));
 }
 function bindFocusTracking() {
-  const reader = $id('reader');
+  const reader = $id('readerInner');
   if (!reader) return;
-  reader.addEventListener('mousemove', (e) => {
+  const focus = e => {
     if (!S.focusMode) return;
     const el = e.target instanceof Element ? e.target.closest('.markdown-body > *') : null;
     $qa('.markdown-body > .focus-now').forEach((n) => { if (n !== el) n.classList.remove('focus-now'); });
     if (el && !el.classList.contains('focus-now')) el.classList.add('focus-now');
-  });
+  };
+  reader.addEventListener('pointerover', focus);
+  reader.addEventListener('focusin', focus);
 }
 
 /* ---------------- 导出 HTML / 打印 ---------------- */
@@ -4061,11 +4678,26 @@ function relativize(fromDir, abs) {
   if (b.startsWith(a + '\\')) return abs.slice(fromDir.replace(/[\\/]+$/, '').length + 1).replace(/\\/g, '/');
   return null;
 }
-async function buildStandaloneHtml() {
-  const cur = getTab(S.cur && S.cur.abs);   // S.cur 是**对象**({abs,raw}),不是路径:直接传进去恒 undefined(2026-10-25 修)
+async function embeddedMathCss(hasMath) {
+  if (!hasMath) return '';
+  let css = await readAssetText('vendor/katex.min.css');
+  const fonts = [...new Set([...css.matchAll(/url\(['"]?([^'")]+\.woff2)['"]?\)/g)].map(m => m[1]))];
+  await Promise.all(fonts.map(async font => {
+    try {
+      const r = await fetch('vendor/' + font);
+      if (!r.ok) return;
+      const a = new Uint8Array(await r.arrayBuffer()); let data = '';
+      for (let i = 0; i < a.length; i += 8192) data += String.fromCharCode(...a.subarray(i, i + 8192));
+      css = css.replaceAll(font, 'data:font/woff2;base64,' + btoa(data));
+    } catch { /* The math retains its text fallback. */ }
+  }));
+  return css;
+}
+async function buildStandaloneHtml(source) {
+  const cur = source || activeTab();
   if (!cur) return null;
-  const inner = $id('readerInner');
-  const clone = inner.cloneNode(true);
+  const clone = document.createElement('div');
+  clone.append(createArticle(source ? source.raw : textOf(cur), cur.abs).body);
   $qa('mark.srh-hit', clone).forEach((mk) => { mk.parentNode.replaceChild(document.createTextNode(mk.textContent), mk); });
   $qa('.code-copy', clone).forEach((b) => b.remove());
   // v1.9.3:导出物是静态页,懒加载图在无头打印里可能没被布局出来 → 打印/PDF 里缺图。全部转 eager。
@@ -4073,23 +4705,25 @@ async function buildStandaloneHtml() {
   const docDir = String(cur.abs || '').replace(/[\\/][^\\/]*$/, '');
   // 媒体:优先**内联成 data: URI**(导出物自包含,换台机器/发给别人也看得到图);
   // 单张过大或读失败就退回相对路径(宁可图丢链,也不让导出物变成几十 MB)
-  let inlined = 0;
+  let inlined = 0, missing = 0;
   for (const el of $qa('img,video,source', clone)) {
     const src = el.getAttribute('src') || '';
     const p = assetUrlToLocalPath(src);
     if (!p) continue;
     const data = await inlineLocalMedia(p);
     if (data) { el.setAttribute('src', data); inlined += 1; continue; }
+    missing++;
     const rel = relativize(docDir, p);
     el.setAttribute('src', rel || 'file:///' + p.replace(/\\/g, '/'));
   }
-  const css = [await readAssetText('app.css'), await readAssetText('vendor/katex.min.css'), await readAssetText('vendor/hljs-atom-one-dark.min.css')].join('\n');
+  const css = [await readAssetText('app.css'), await embeddedMathCss(!!clone.querySelector('.katex')), await readAssetText('vendor/hljs-atom-one-dark.min.css')].join('\n');
   const fallback = 'html,body{background:#1d2021;color:#ebdbb2;font:16px/1.7 system-ui,"Microsoft YaHei UI",sans-serif;margin:0}main{max-width:34em;margin:0 auto;padding:40px 24px}pre{background:#282828;padding:12px;border-radius:6px;overflow:auto}table{border-collapse:collapse}th,td{border:1px solid #3c3836;padding:6px 12px}img{max-width:100%}';
-  const theme = currentLang() && document.body.dataset.theme === 'light' ? 'light' : 'dark';
+  const theme = document.documentElement.dataset.theme === 'light' || S.theme === 'light' ? 'light' : 'dark';
   // 导出物的**页面底**:应用里 body 是"让开玻璃窗"的透明底,导到浏览器里就变成白纸 +
   // 浅色字(深色主题整页近乎看不见,截图实测只剩浅灰轮廓)。这里显式铺一层实色底。
   const pageCss = [
-    'html,body{background:var(--page-board,#1d2021);color:var(--fg)}',
+    'html,body{display:block!important;overflow:visible!important;height:auto!important;background:var(--page-board,#18191e)!important;color:var(--fg)}',
+    'main.reader-inner{display:block;overflow:visible;min-height:0;max-height:none;padding:3em clamp(18px,5vw,70px);margin:auto}',
     'html[data-theme="light"]{--page-board:#f4f3f0}',
     'html[data-theme="light"][data-palette="paper"]{--page-board:#f6f1e6}',
     // 导出物是**静态**的(没有 JS):入场动画必须关掉。app.css 的 `@keyframes sr-doc-in{from{opacity:0}}`
@@ -4118,19 +4752,28 @@ async function buildStandaloneHtml() {
   ].map(([sel, color]) => sel.split(',').map((s) => ':root[data-theme] ' + s.trim()).join(',') + '{color:' + color + '}').join('\n');
   const printCss = `@media print{@page{margin:18mm}
 :root[data-theme]{--fg:#111;--fg-dim:#222;--fg-faint:#333;--border:#ccc;--accent:#7a2b00;--accent2:#4a3c00;--green:#2f4a0f;--blue:#0e5263;--red:#8e0b0b;--text-halo:none;--title-halo:none;--plate-sink:transparent;background:#fff;color:#111}
-:root[data-theme] body,:root[data-theme] main,:root[data-theme] .markdown-body{background:#fff;color:#111}
-:root[data-theme] pre,:root[data-theme] .hljs,:root[data-theme] code{background:#f4f4f2}
+:root[data-theme],:root[data-theme] body,:root[data-theme] main,:root[data-theme] .markdown-body{background:#fff!important;color:#111!important}
+html,body,main.reader-inner{display:block!important;overflow:visible!important;height:auto!important;min-height:0!important;max-height:none!important;mask:none!important;-webkit-mask:none!important;padding:0!important;margin:0!important}
+:root[data-theme] main.reader-inner .markdown-body{max-width:none!important;opacity:1!important}
+:root[data-theme] .markdown-body *{text-shadow:none!important;animation:none!important}
+:root[data-theme] pre,:root[data-theme] .hljs,:root[data-theme] code{background:#f4f4f2;color:#111}
+:root[data-theme] pre,:root[data-theme] pre code,:root[data-theme] .code-line{white-space:pre-wrap!important;overflow-wrap:anywhere;overflow:visible!important}
+:root[data-theme] .md-table-wrap{overflow:visible!important}
+:root[data-theme] .md-table-wrap table{table-layout:fixed;width:100%!important;min-width:0!important}
+:root[data-theme] td,:root[data-theme] th{overflow-wrap:anywhere;white-space:normal!important;padding:4pt}
+:root[data-theme] img{max-height:210mm;object-fit:contain}
+h1,h2,h3,h4{break-after:avoid} tr,img{break-inside:avoid}
 ${TOKENS}}`;
   const html = `<!DOCTYPE html>
-<html lang="${document.documentElement.lang}" data-theme="${theme}" data-palette="${document.documentElement.dataset.palette || 'gruvbox'}">
+<html lang="${document.documentElement.lang}" data-theme="${theme}" data-page-style="${S.pageStyle}" data-font-preset="${S.fontPreset}" data-palette="${document.documentElement.dataset.palette || 'gruvbox'}">
 <head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${escHtml((cur.abs || '').split(/[\\/]/).pop() || 'TMMD')}</title>
 <style>${css || fallback}
 ${pageCss}
 ${printCss}
 </style></head>
-<body class="${document.body.className.split(/\s+/).filter((c) => c && !['focus-mode', 'immersive', 'settings-open', 'no-effects'].includes(c)).join(' ')}"><main class="reader-inner">${clone.innerHTML}</main></body></html>`;
-  return { html, inlined };
+<body><main class="reader-inner">${clone.innerHTML}</main></body></html>`;
+  return { html, inlined, missing };
 }
 /* 单张媒体内联上限:超过就退回相对路径(6MB base64 后约 8MB,再多导出物就不好用了) */
 const MEDIA_INLINE_MAX = 6 * 1024 * 1024;
@@ -4161,15 +4804,23 @@ async function inlineLocalMedia(localPath) {
 async function exportCurrentHtml() {
   const cur = getTab(S.cur && S.cur.abs);
   if (!cur) { toast(t('empty.title')); return null; }
-  const built = await buildStandaloneHtml();
-  if (!built) return null;
-  const out = String(cur.abs).replace(/\.(md|markdown|mdx|html|htm|txt)$/i, '') + '.export.html';
+  const source = { abs: cur.abs, raw: cur.raw };
   try {
+    if (dirtyTab(cur)) {
+      const draft = textOf(cur);
+      const r = await openDialog({ title: t('w.outTitle'), sub: fileName(source.abs) + '\n' + t('w.asDraft'),
+        buttons: [{ a: 'saved', label: t('w.outDisk') }, { a: 'cancel', label: t('unsaved.cancel') },
+                  { a: 'draft', label: t('w.outDraft'), primary: true }] });
+      if (r.action === 'cancel') return null;
+      if (r.action === 'draft') source.raw = draft;
+    }
+    const built = await buildStandaloneHtml(source);
+    if (!built) return null;
+    const out = String(source.abs).replace(/\.(md|markdown|mdx|html|htm|txt)$/i, '') + '.export.html';
     const p = await invoke('export_file', { path: out, content: built.html });
     const target = p || out;
-    toast(built.inlined
-      ? t('toast.exportedInline', { p: target, n: built.inlined })
-      : t('toast.exported', { p: target }));
+    const summary = built.inlined ? t('toast.exportedInline', { p: target, n: built.inlined }) : t('toast.exported', { p: target });
+    toast(summary + (built.missing ? ' · ' + t('w.missingMedia', { n: built.missing }) : ''));
     return target;
   } catch (e) {
     toast(t('toast.exportFail', { e: trErr(e) }));
@@ -4213,28 +4864,28 @@ async function applySystemEffects() {
 }
 
 /* ---------------- 外部文件变更监听 ---------------- */
-async function syncWatch() {
+let wantedWatch = '', watchQueue = Promise.resolve();
+function syncWatch() {
   if (!invoke) return;
-  // 2026-10-25 修:v1.7.0 起这里传的是 S.cur(**对象**),而 getTab 按字符串 abs 查 → 恒 undefined
-  // → 每次都以 null 调 watch_file → 后端直接 return,外部变更监听**从未生效**(与 README 里的承诺不符)。
-  const cur = getTab(S.cur && S.cur.abs);
-  try { await invoke('watch_file', { path: cur ? cur.abs : null }); } catch { /* 后端未支持则静默 */ }
+  const path = activeTab()?.abs ?? null;
+  if (wantedWatch === path) return;
+  wantedWatch = path;
+  watchQueue = watchQueue.then(async () => {
+    if (wantedWatch !== path) return;
+    try { await invoke('watch_file', { path }); }
+    catch { if (path && wantedWatch === path) { wantedWatch = ''; toast(t('w.watch')); } }
+  });
 }
-async function onFsChanged(p) {
-  const tab = getTab(p);
-  if (!tab) return;
-  // 自己刚写完也会收到一次回声(native rename 命中监听)→ 1.5s 窗口内忽略,避免假提示与多余重读
-  const quietUntil = Math.max(tab.lastFs || 0, tab.selfWriteAt || 0);
-  if (Date.now() - quietUntil < 1500) return;
-  tab.lastFs = Date.now();
-  // 同上:别拿 S.cur(对象)跟路径字符串比,恒假会让"编辑中保护"和"自动重载"两条分支全部失效。
-  const isCur = !!(S.cur && normPath(S.cur.abs) === normPath(p));
-  if (isCur && S.editing) { toast(t('toast.fsEditing')); return; }
-  if (isCur) { await refreshCurrent(); toast(t('toast.fsReloaded')); return; }
-  if (tab.editing) { toast(t('toast.fsEditing')); return; }
-  // 后台标签:不假装"已重载",打个 stale 标,切过去时由 activateTab 重读。
-  tab.stale = true;
-  toast(t('toast.fsStale'));
+async function onFsChanged(path) {
+  const tab = getTab(path);
+  if (!tab) return false;
+  if (!current(tab)) { tab.stale = true; return false; }
+  if (tab.saving || tab.mutating) { tab.recheck = true; return false; }
+  clearTimeout(tab.fsTimer);
+  tab.fsTimer = setTimeout(() => {
+    if (current(tab) && normPath(tab.abs) === normPath(path)) refreshCurrent(true);
+  }, 90);
+  return true;
 }
 
 /* ---------------- v1.7 绑定 ---------------- */
@@ -4296,9 +4947,10 @@ function initV17() {
   findOpt('findWord', 'ww');
   // 全局快捷键:只在非编辑态生效(Ctrl+F/F11/F3/Esc)
   document.addEventListener('keydown', (e) => {
+    if (ignoreGlobalKey(e)) return;
     const k = (e.key || '').toLowerCase();
     if ((e.ctrlKey || e.metaKey) && k === 'f' && !e.shiftKey) {
-      if (S.editing) return; // 编辑态留给原生
+      if (S.editing) { e.preventDefault(); openEditFind(); return; }
       e.preventDefault(); openFind(); return;
     }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && k === 'f') { e.preventDefault(); setFocusMode(!S.focusMode); return; }
@@ -4315,8 +4967,5 @@ function initV17() {
   } catch { /* 非 Tauri 环境 */ }
   syncWatch();
   applySystemEffects();
-  // 标签切走/切回时重挂监听目标
-  const _renderTabs = renderTabs;
-  renderTabs = function () { const r = _renderTabs.apply(this, arguments); try { syncWatch(); } catch {} return r; };
 }
 function closeDrawersSafe() { try { closeDrawers(); } catch { /* 忽略 */ } }

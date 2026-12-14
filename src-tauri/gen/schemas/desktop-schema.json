@@ -183,6 +183,12 @@
           "markdownDescription": "Allow allow_close (关窗守卫放行:前端确认无未保存内容后才真关)"
         },
         {
+          "description": "Keep both versions in a new exclusively created sibling without changing the original",
+          "type": "string",
+          "const": "allow-copy-draft",
+          "markdownDescription": "Keep both versions in a new exclusively created sibling without changing the original"
+        },
+        {
           "description": "Allow create_file (囚笼内新建文档;目标已存在则拒绝)",
           "type": "string",
           "const": "allow-create-file",
@@ -199,6 +205,12 @@
           "type": "string",
           "const": "allow-desktop-info",
           "markdownDescription": "Allow desktop_info command"
+        },
+        {
+          "description": "Read the current document revision for a checked edit or a file selection",
+          "type": "string",
+          "const": "allow-document-revision",
+          "markdownDescription": "Read the current document revision for a checked edit or a file selection"
         },
         {
           "description": "Allow export_file (导出 .html/.htm 并返回绝对路径)",

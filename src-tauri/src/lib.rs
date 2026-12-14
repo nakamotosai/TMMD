@@ -1,5 +1,6 @@
 //! TMMD（透明MD） · 极速本地 Markdown 阅读器（Tauri 2，纯阅读，无工作台）
 
+mod document_io;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -67,6 +68,8 @@ pub struct ScanResult {
     pub root_name: String,
     pub tree: Vec<TreeNode>,
     pub flat: Vec<FlatEntry>,
+    pub skipped: usize,
+    pub truncated: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -672,7 +675,8 @@ fn list_md_tree(root: String) -> Result<ScanResult, String> {
 
     let mut flat: Vec<FlatEntry> = Vec::new();
     let mut file_count = 0usize;
-
+    let mut skipped = 0;
+    let mut truncated = false;
     // Build tree via recursive walk limited
     fn walk(
         dir: &Path,
@@ -680,27 +684,53 @@ fn list_md_tree(root: String) -> Result<ScanResult, String> {
         depth: usize,
         flat: &mut Vec<FlatEntry>,
         file_count: &mut usize,
+        skipped: &mut usize,
+        truncated: &mut bool,
     ) -> Result<Vec<TreeNode>, String> {
         if depth > MAX_DEPTH || *file_count >= MAX_FILES {
+            *truncated = true;
             return Ok(vec![]);
         }
         let mut nodes: Vec<TreeNode> = Vec::new();
         let rd = fs::read_dir(dir).map_err(|e| format!("read_dir: {e}"))?;
-        let mut entries: Vec<_> = rd.filter_map(|e| e.ok()).collect();
+        let mut entries: Vec<_> = rd
+            .filter_map(|e| match e {
+                Ok(x) => Some(x),
+                Err(_) => {
+                    *skipped += 1;
+                    None
+                }
+            })
+            .collect();
         entries.sort_by_key(|e| e.file_name());
 
         for ent in entries {
             if *file_count >= MAX_FILES {
+                *truncated = true;
                 break;
             }
             let name = ent.file_name().to_string_lossy().into_owned();
-            let ft = ent.file_type().map_err(|e| e.to_string())?;
+            let Ok(ft) = ent.file_type() else {
+                *skipped += 1;
+                continue;
+            };
             let full = ent.path();
             if ft.is_dir() {
                 if skip_dir_name(&name) {
                     continue;
                 }
-                let children = walk(&full, root_can, depth + 1, flat, file_count)?;
+                let Ok(children) = walk(
+                    &full,
+                    root_can,
+                    depth + 1,
+                    flat,
+                    file_count,
+                    skipped,
+                    truncated,
+                ) else {
+                    *skipped += 1;
+                    continue;
+                };
                 if children.is_empty() {
                     continue;
                 }
@@ -740,7 +770,15 @@ fn list_md_tree(root: String) -> Result<ScanResult, String> {
         Ok(nodes)
     }
 
-    let mut tree = walk(&root_can, &root_can, 0, &mut flat, &mut file_count)?;
+    let mut tree = walk(
+        &root_can,
+        &root_can,
+        0,
+        &mut flat,
+        &mut file_count,
+        &mut skipped,
+        &mut truncated,
+    )?;
     sort_tree_nodes(&mut tree);
     // flat: newest first (matches reader expectation)
     flat.sort_by(|a, b| {
@@ -752,47 +790,9 @@ fn list_md_tree(root: String) -> Result<ScanResult, String> {
         root_name,
         tree,
         flat,
+        skipped,
+        truncated,
     })
-}
-
-/// 本应用"读出来过"的文件指纹:mtime_ns + size。保存时用来发现"磁盘已被外部改过"。
-/// 只记我们自己读过的路径,不扫描全盘;写成功后刷新,避免把自己的写入误判成冲突。
-static LAST_READ: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashMap<String, (u128, u64)>>,
-> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-
-fn fingerprint(p: &Path) -> Option<(u128, u64)> {
-    let m = fs::metadata(p).ok()?;
-    let t = m
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    Some((t, m.len()))
-}
-
-fn remember_read(p: &Path) {
-    if let Some(fp) = fingerprint(p) {
-        if let Ok(mut m) = LAST_READ.lock() {
-            // 键必须用 cage_key 归一化:`\\?\` 前缀 / 大小写 / 分隔符在 read_text(经 cage_join 规范化)
-            // 与 open_path(前端原样串)两条路径上不同,否则"对话框打开 → 树里再打开 → 保存"会取不到基线、
-            // 冲突检测静默失效(2026-10-25 核验发现)。
-            m.insert(cage_key(p), fp);
-        }
-    }
-}
-
-/// 原文件换行风格:编辑器里的 textarea 会把 CRLF 归一成 LF,保存时必须还原,否则"改一个字"
-/// 会把整个文件的换行风格改掉(VS Code 同款回归)。
-/// BOM / 编码不在这里 —— 那是 FILE_ENCODING 一份真相说了算,两处都决定就会"每存一次多一个 BOM"(审计 B3)。
-fn probe_crlf(p: &Path) -> bool {
-    if let Ok(bytes) = fs::read(p) {
-        let crlf = bytes.windows(2).filter(|w| *w == b"\r\n").count();
-        let lf = bytes.iter().filter(|b| **b == b'\n').count();
-        return crlf > 0 && crlf * 2 >= lf; // 多数行是 CRLF 就按 CRLF 写回
-    }
-    false
 }
 
 // ───────────────────────── 编码探测与还原(B2 / B3) ─────────────────────────
@@ -808,32 +808,6 @@ enum TextEncoding {
     Utf16Le,
     Utf16Be,
     Gb18030,
-}
-
-/// 读过 / 写过的文件的编码。键与 LAST_READ 同一套 `cage_key` 归一化,
-/// 否则"树里读、对话框存"两条路径会对不上,保存就还原不回原编码。
-static FILE_ENCODING: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashMap<String, TextEncoding>>,
-> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-
-fn remember_encoding(p: &Path, enc: TextEncoding) {
-    if let Ok(mut m) = FILE_ENCODING.lock() {
-        m.insert(cage_key(p), enc);
-    }
-}
-
-fn known_encoding(p: &Path) -> Option<TextEncoding> {
-    FILE_ENCODING
-        .lock()
-        .ok()
-        .and_then(|m| m.get(&cage_key(p)).copied())
-}
-
-/// 没读过(或读失败)时的兜底:直接看盘上的字节判 BOM / 编码。
-fn encoding_from_disk(p: &Path) -> TextEncoding {
-    fs::read(p)
-        .map(|b| decode_bytes(&b).1)
-        .unwrap_or(TextEncoding::Utf8)
 }
 
 /// 剥内容里的前导 BOM。读出后必须先剥(否则前端渲染成 `\uFEFF# Head`,首标题不成立),
@@ -1051,142 +1025,44 @@ fn encode_text(body: &str, enc: TextEncoding) -> Vec<u8> {
     out
 }
 
-/// 静默补基线:把盘上的"当前真身"读一遍(解出编码 + 记指纹),失败就什么都不记。
-/// 只为一件事:让保存路径上的冲突检测在"另存为 / 拖拽 / 从没读过"这些情况下也有基线可依(审计 B4)。
-fn prime_baseline(p: &Path) -> bool {
-    let Ok(bytes) = fs::read(p) else {
-        return false;
-    };
-    let (_text, enc) = decode_bytes(&bytes);
-    remember_encoding(p, enc);
-    remember_read(p);
-    true
-}
-
-/// 原子写:同目录临时文件 → sync → rename 覆盖。中途失败(崩溃/断电/杀进程)不会留下
-/// 半截正文,原文件保持不动。失败清理临时文件。
-fn write_atomic(p: &Path, bytes: &[u8]) -> Result<(), String> {
-    let dir = p.parent().ok_or_else(|| "无父目录".to_string())?;
-    let name = p
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "doc".into());
-    let tmp = dir.join(format!(".{name}.tmmd-tmp"));
-    // 先清上次失败留下的残件(只读/被占时下面会给出可读错误),避免此后每次保存都卡在同一处
-    let _ = fs::remove_file(&tmp);
-    if let Err(e) = fs::write(&tmp, bytes) {
-        let _ = fs::remove_file(&tmp); // create 成功但 write_all 失败(如 ENOSPC)也要清
-        return Err(format!("写临时文件失败({}): {e}", tmp.display()));
-    }
-    if let Ok(f) = fs::File::open(&tmp) {
-        let _ = f.sync_all();
-    }
-    if let Err(e) = fs::rename(&tmp, p) {
-        let _ = fs::remove_file(&tmp);
-        return Err(format!("替换文件失败: {e}"));
-    }
-    Ok(())
-}
-
-/// 保存统一收尾:冲突检测(force=false 时对比读入指纹;基线缺失先补一次,补不上按冲突返回)
-/// → 按原编码 + 原 BOM 状态还原换行/编码 → 原子写 → 刷新指纹。
-/// 冲突以 `CONFLICT|<path>` 返回给前端,由前端决定覆盖 / 另存 / 取消(不静默覆盖)。
-fn save_guarded(path: &Path, content: &str, force: bool) -> Result<(), String> {
-    if !is_openable(path) {
-        return Err(format!("仅支持 {} 文件", ext_hint()));
-    }
-    let key = cage_key(path);   // 与 remember_read 同一套归一化,否则键对不上 = 冲突检测静默失效
-    if !force {
-        // 基线缺口(B4):除 read_text/open_path 之外(另存为、拖拽、外部改过)没有基线时,
-        // 旧写法直接放行 = 把用户在别的编辑器里的改动静默覆盖。这里先补一次基线(读一遍盘);
-        // 补不上就不写,按既有 `CONFLICT|<path>` 协议交给前端确认(前端已有 force 通道)。
-        let has_base = LAST_READ
-            .lock()
-            .map(|m| m.contains_key(&key))
-            .unwrap_or(false);
-        if !has_base && path.is_file() {
-            prime_baseline(path);
-        }
-        let known = LAST_READ.lock().ok().and_then(|m| m.get(&key).copied());
-        match (known, fingerprint(path)) {
-            (Some(k), Some(now)) => {
-                if k != now {
-                    return Err(format!("CONFLICT|{key}"));
-                }
-            }
-            // 目标在、基线却建立不起来(读不出 / 没权限):宁可不写,也不静默覆盖
-            (None, Some(_)) => return Err(format!("CONFLICT|{key}")),
-            _ => {}
-        }
-    }
-    // 编码 + BOM 一律按"原文件是什么"还原;UTF-16 的换行只能从解码后的文本里数
-    let enc = known_encoding(path).unwrap_or_else(|| encoding_from_disk(path));
-    let crlf = if matches!(enc, TextEncoding::Utf16Le | TextEncoding::Utf16Be) {
-        fs::read(path)
-            .map(|b| {
-                let (text, _) = decode_bytes(&b);
-                let c = text.matches("\r\n").count();
-                let l = text.matches('\n').count();
-                c > 0 && c * 2 >= l
-            })
-            .unwrap_or(false)
-    } else {
-        probe_crlf(path)
-    };
-    let lf = content.replace("\r\n", "\n");
-    let body = if crlf { lf.replace('\n', "\r\n") } else { lf };
-    // 先剥正文里的前导 BOM:补不补只由 enc 决定,两处都补就是"每存一次多一个 BOM"
-    let body = strip_leading_bom(body);
-    let bytes = encode_text(&body, enc);
-    write_atomic(path, &bytes)?;
-    remember_encoding(path, enc);
-    if let Ok(mut m) = LAST_READ.lock() {
-        if let Some(fp) = fingerprint(path) {
-            m.insert(key, fp);
-        }
-    }
-    Ok(())
-}
-
-/// 新建文件(囚笼内)。目标已存在则拒绝,避免手滑覆盖;父目录不存在时按需创建。
+// Revision and encoding travel with the editor snapshot, never with a path cache.
 #[tauri::command]
 fn create_file(root: String, rel: String, content: Option<String>) -> Result<(), String> {
-    let root_pb = PathBuf::from(&root);
-    let full = cage_join(&root_pb, &rel)?;
-    if full.exists() {
-        return Err(format!("已存在同名文件: {rel}"));
-    }
-    if let Some(dir) = full.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {e}"))?;
-    }
-    let body = content.unwrap_or_default();
-    write_atomic(&full, body.as_bytes())?;
-    remember_encoding(&full, TextEncoding::Utf8); // 新建文件就是无 BOM 的 UTF-8,保存时按它还原
-    remember_read(&full);
-    Ok(())
+    document_io::create(
+        &cage_join(Path::new(&root), &rel)?,
+        &content.unwrap_or_default(),
+    )
 }
 
-/// 重命名 / 移动(囚笼内):新旧路径都必须落在同一 root 内,目标已存在则拒绝(不静默覆盖)。
 #[tauri::command]
-fn rename_file(root: String, rel: String, new_rel: String) -> Result<(), String> {
-    let root_pb = PathBuf::from(&root);
-    let from = cage_join(&root_pb, &rel)?;
-    let to = cage_join(&root_pb, &new_rel)?;
-    if !from.is_file() {
-        return Err(format!("源文件不存在: {rel}"));
-    }
-    if to.exists() {
-        return Err(format!("目标已存在: {new_rel}"));
-    }
-    if let Some(dir) = to.parent() {
-        fs::create_dir_all(dir).map_err(|e| format!("创建目录失败: {e}"))?;
-    }
-    fs::rename(&from, &to).map_err(|e| format!("重命名失败: {e}"))?;
-    if let Ok(mut m) = LAST_READ.lock() {
-        m.remove(&cage_key(&from));
-    }
-    remember_read(&to);
-    Ok(())
+fn rename_file(
+    root: String,
+    rel: String,
+    new_rel: String,
+    expected: Option<String>,
+) -> Result<(), String> {
+    let dir = Path::new(&root);
+    document_io::rename(
+        &cage_join(dir, &rel)?,
+        &cage_join(dir, &new_rel)?,
+        expected.as_deref(),
+    )
+}
+
+#[tauri::command]
+fn document_revision(path: String) -> Result<Option<String>, String> {
+    let path = resolve_nearest(Path::new(&path))?;
+    document_io::validate_name(&path)?;
+    document_io::revision(&path)
+}
+
+#[tauri::command]
+fn copy_draft(
+    path: String,
+    content: String,
+    format: Option<document_io::FileFormat>,
+) -> Result<serde_json::Value, String> {
+    document_io::copy_next_to(Path::new(&path), &content, format)
 }
 
 /// 删除(囚笼内):**移入系统回收站**,不做永久删除 —— 阅读器里误点一下不该变成数据事故。
@@ -1223,12 +1099,15 @@ fn recycle(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn delete_file(root: String, rel: String) -> Result<(), String> {
+fn delete_file(root: String, rel: String, expected: Option<String>) -> Result<(), String> {
+    let _guard = document_io::lock()?;
     let root_pb = PathBuf::from(&root);
     let full = cage_join(&root_pb, &rel)?;
     if !full.is_file() {
         return Err(format!("不是文件: {rel}"));
     }
+    document_io::validate_name(&full)?;
+    document_io::verify(&full, expected.as_deref())?;
     #[cfg(target_os = "windows")]
     {
         recycle(&full)?;
@@ -1237,20 +1116,24 @@ fn delete_file(root: String, rel: String) -> Result<(), String> {
     {
         return Err("当前平台未实现回收站删除".into());
     }
-    if let Ok(mut m) = LAST_READ.lock() {
-        m.remove(&cage_key(&full));
-    }
     Ok(())
 }
 
 /// 另存为:弹系统保存对话框,只回路径(内容由前端随后调 save_path 写)。
 /// 放在后端是为了拿到原生对话框与扩展名过滤器,并让"用户自己选的目标"这一语义与 save_path 对齐。
 #[tauri::command]
-fn pick_save(default_name: Option<String>) -> Result<Option<String>, String> {
+fn pick_save(
+    default_name: Option<String>,
+    directory: Option<String>,
+) -> Result<Option<String>, String> {
     let mut dlg = rfd::FileDialog::new()
         .add_filter("Markdown / Text", &["md", "markdown", "mdx", "txt", "html", "htm"])
         .set_file_name(default_name.unwrap_or_else(|| format!("{}.md", t(Msg::UntitledBase))));
-    if let Some(dir) = default_dir() {
+    if let Some(dir) = directory
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(default_dir)
+    {
         dlg = dlg.set_directory(dir);
     }
     Ok(dlg.save_file().map(|p| p.to_string_lossy().to_string()))
@@ -1261,28 +1144,34 @@ fn default_dir() -> Option<PathBuf> {
     std::env::current_dir().ok()
 }
 
-/// 写回文件(文件夹浏览模式):囚笼内校验 + 大小上限 + 原子写,与 read_text 对称。
-/// force=true 跳过冲突检测(前端已确认覆盖)。
 #[tauri::command]
-fn write_text(root: String, rel: String, content: String, force: Option<bool>) -> Result<(), String> {
-    if content.len() as u64 > MAX_BYTES {
-        return Err(format!("内容过大(超过 {}MB)", MAX_BYTES / 1024 / 1024));
-    }
-    let root_pb = PathBuf::from(&root);
-    let full = cage_join(&root_pb, &rel)?;
-    save_guarded(&full, &content, force.unwrap_or(false))
+fn write_text(
+    root: String,
+    rel: String,
+    content: String,
+    expected: Option<String>,
+    format: Option<document_io::FileFormat>,
+) -> Result<document_io::Receipt, String> {
+    let full = cage_join(Path::new(&root), &rel)?;
+    document_io::save(&full, &content, expected.as_deref(), None, format)
 }
 
-/// 写回单文件(双击/拖拽模式):与 open_path 同一份扩展名清单 + 原子写 + 冲突检测。
 #[tauri::command]
-fn save_path(path: String, content: String, force: Option<bool>) -> Result<(), String> {
-    if content.len() as u64 > MAX_BYTES {
-        return Err(format!("内容过大(超过 {}MB)", MAX_BYTES / 1024 / 1024));
-    }
-    // 目标可能还不存在:先解析到最近存在的祖先真身再写(B5),
-    // 否则经 junction / symlink 的"路径在别处"完全看不出来(审计 D-05/D-06)。
-    let p = resolve_nearest(Path::new(&path))?;
-    save_guarded(&p, &content, force.unwrap_or(false))
+fn save_path(
+    path: String,
+    content: String,
+    expected: Option<String>,
+    source_path: Option<String>,
+    format: Option<document_io::FileFormat>,
+) -> Result<document_io::Receipt, String> {
+    let path = resolve_nearest(Path::new(&path))?;
+    document_io::save(
+        &path,
+        &content,
+        expected.as_deref(),
+        source_path.as_deref(),
+        format,
+    )
 }
 
 /// 关窗守卫:前端拿数据安全当命,关窗前必须先问过它。
@@ -1305,25 +1194,12 @@ fn allow_close(app: tauri::AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn read_text(root: String, rel: String) -> Result<String, String> {
-    let root_pb = PathBuf::from(&root);
-    let full = cage_join(&root_pb, &rel)?;
-    if !full.is_file() {
-        return Err(format!("不是文件: {}", full.display()));
-    }
-    let meta = fs::metadata(&full).map_err(|e| e.to_string())?;
-    if meta.len() > MAX_BYTES {
-        return Err(format!(
-            "文件过大（>{}MB）",
-            MAX_BYTES / 1024 / 1024
-        ));
-    }
-    // 不再 `read_to_string`:GB18030 / UTF-16 的中文文档要能打开,且读出来必须已剥 BOM(否则首标题不成立)
-    let bytes = fs::read(&full).map_err(|e| format!("读文件失败: {e}"))?;
-    let (md, enc) = decode_bytes(&bytes);
-    remember_encoding(&full, enc); // 记编码:保存时按同一种编码 + 同样的 BOM 状态写回
-    remember_read(&full); // 记指纹:保存时用来发现"外部已改"
-    Ok(md)
+fn read_text(
+    root: String,
+    rel: String,
+    snapshot: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    document_io::read_ipc(&cage_join(Path::new(&root), &rel)?, snapshot)
 }
 
 #[tauri::command]
@@ -1331,26 +1207,59 @@ fn load_roots(app: tauri::AppHandle) -> Result<Vec<RootMeta>, String> {
     read_roots(&app)
 }
 
-/// roots.json 读取(命令与全文搜索共用):顺手丢掉已消失的根。
+/// Keep registered roots while their volumes are offline.
 fn read_roots(app: &tauri::AppHandle) -> Result<Vec<RootMeta>, String> {
-    let p = roots_path(app)?;
-    if !p.exists() {
-        return Ok(vec![]);
-    }
-    let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
-    let list: Vec<RootMeta> = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-    // drop roots whose path vanished
-    Ok(list
-        .into_iter()
-        .filter(|r| Path::new(&r.path).is_dir())
-        .collect())
+    read_roots_file(&roots_path(app)?)
+}
+
+fn read_roots_file(p: &Path) -> Result<Vec<RootMeta>, String> {
+    let raw = match fs::read(p) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(_) => return Err("ROOTS_INVALID".to_owned()),
+    };
+    let list: Vec<RootMeta> =
+        serde_json::from_slice(&raw).map_err(|_| "ROOTS_INVALID".to_owned())?;
+    Ok(list)
 }
 
 #[tauri::command]
 fn save_roots(app: tauri::AppHandle, roots: Vec<RootMeta>) -> Result<(), String> {
-    let p = roots_path(&app)?;
-    let raw = serde_json::to_string_pretty(&roots).map_err(|e| e.to_string())?;
-    fs::write(&p, raw).map_err(|e| e.to_string())
+    save_roots_file(&roots_path(&app)?, &roots)
+}
+
+fn save_roots_file(p: &Path, roots: &[RootMeta]) -> Result<(), String> {
+    let _guard = document_io::lock()?;
+    let raw = serde_json::to_vec_pretty(roots).map_err(|e| e.to_string())?;
+    let previous_revision = document_io::revision(p)?;
+    if let Some(ref previous_stamp) = previous_revision {
+        let old = fs::read(p).map_err(|e| e.to_string())?;
+        let previous: Vec<RootMeta> = match serde_json::from_slice(&old) {
+            Ok(list) => list,
+            Err(_) => {
+                // Never replace the damaged file or overwrite the last *good* backup.
+                let damaged =
+                    p.with_extension(format!("invalid-{}.json", document_io::unique_id()));
+                document_io::replace(&damaged, &old, None, true)?;
+                return Err("ROOTS_INVALID".into());
+            }
+        };
+        if roots.is_empty() && !previous.is_empty() {
+            return Err("ROOTS_INVALID".into());
+        }
+        document_io::verify(p, Some(previous_stamp))?;
+        document_io::replace(&p.with_extension("json.bak"), &old, None, false)?;
+    }
+    document_io::replace(
+        p,
+        &raw,
+        previous_revision.as_deref(),
+        previous_revision.is_none(),
+    )?;
+    if fs::read(p).map_err(|e| e.to_string())? != raw {
+        return Err("ROOTS_INVALID".into());
+    }
+    Ok(())
 }
 
 /// 选择单个 Markdown 文件（系统文件对话框）。
@@ -1368,28 +1277,9 @@ fn pick_file() -> Result<Option<PickedFile>, String> {
     }))
 }
 
-/// 打开单个 `.md` 文件(双击/拖拽/单实例转发):校验扩展名后读内容并返回。
-/// 纯只读:路径不写死囚笼(单文件浏览),仅防非 md 与超大文件;读出前先把路径解析成真身,
-/// 再按 BOM / UTF-8 / GB18030 顺序解码并剥掉前导 BOM(B2/B3/B5)。
 #[tauri::command]
-fn open_path(path: String) -> Result<String, String> {
-    let p0 = Path::new(&path);
-    if !is_openable(p0) {
-        return Err(format!("仅支持 {} 文件", ext_hint()));
-    }
-    let p = resolve_nearest(p0)?;
-    let meta = fs::metadata(&p).map_err(|e| format!("无法读取文件: {e}"))?;
-    if !meta.is_file() {
-        return Err("不是文件".into());
-    }
-    if meta.len() > MAX_BYTES {
-        return Err("文件过大(超过 8MB)".into());
-    }
-    let bytes = fs::read(&p).map_err(|e| format!("读取失败: {e}"))?;
-    let (md, enc) = decode_bytes(&bytes);
-    remember_encoding(&p, enc); // 记编码:保存时按同一种编码 + 同样的 BOM 状态写回
-    remember_read(&p); // 记指纹:保存时用来发现"外部已改"
-    Ok(md)
+fn open_path(path: String, snapshot: Option<bool>) -> Result<serde_json::Value, String> {
+    document_io::read_ipc(&resolve_nearest(Path::new(&path))?, snapshot)
 }
 
 // ───────────────────────── 库级全文搜索 ─────────────────────────
@@ -1421,139 +1311,148 @@ fn truncate_chars(s: &str, max_chars: usize) -> String {
     }
 }
 
-fn search_dir(
-    dir: &Path,
-    root: &Path,
-    needle: &str,
-    limit: usize,
-    depth: usize,
-    hits: &mut Vec<SearchHit>,
-) {
-    if depth > MAX_DEPTH || hits.len() >= limit {
-        return;
-    }
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    let mut entries: Vec<_> = rd.filter_map(|e| e.ok()).collect();
-    entries.sort_by_key(|e| e.file_name());
-    for ent in entries {
-        if hits.len() >= limit {
-            return;
-        }
-        let name = ent.file_name().to_string_lossy().into_owned();
-        let Ok(ft) = ent.file_type() else { continue };
-        let full = ent.path();
-        if ft.is_dir() {
-            if skip_dir_name(&name) {
-                continue;
-            }
-            search_dir(&full, root, needle, limit, depth + 1, hits);
-        } else if ft.is_file() && is_doc(&name) {
-            search_file(&full, root, needle, limit, hits);
-        }
-    }
+#[derive(Default)]
+struct SearchPool {
+    hits: Vec<SearchHit>,
+    cap: usize,
+    skipped: usize,
+    seen: std::collections::HashSet<String>,
 }
 
-fn search_file(full: &Path, root: &Path, needle: &str, limit: usize, hits: &mut Vec<SearchHit>) {
-    let Ok(meta) = fs::metadata(full) else { return };
-    if meta.len() > MAX_BYTES {
-        return;
-    }
-    // 非 UTF-8(GBK / GB18030 / UTF-16)不再整文件静默跳过 —— 走与 read_text 同一套解码,
-    // 否则中文老文档"明明存在却搜不到"(审计 D-12 / B2)。
-    let Ok(bytes) = fs::read(full) else { return };
-    let (text, _) = decode_bytes(&bytes);
-    let abs = full.to_string_lossy().into_owned();
-    let rel = rel_posix(root, full);
-    let root_s = root.to_string_lossy().into_owned();
-    // 相关度信号:文件名命中(最像"我要找这个文件")> 一级标题命中 > 行号靠前
-    let stem_lc = full
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    let stem_hit = !stem_lc.is_empty() && stem_lc.contains(needle);
-    let mut title_hit = false;
-    let mut file_hits = 0usize;
-    for (idx, line) in text.lines().enumerate() {
-        if hits.len() >= limit || file_hits >= SEARCH_PER_FILE {
-            return;
-        }
-        let line_no = (idx + 1) as u32;
-        if line_no == 1 {
-            let first = line.trim_start();
-            title_hit = first.starts_with('#') && first.to_lowercase().contains(needle);
-        }
-        if line.len() < needle.len() || !line.to_lowercase().contains(needle) {
-            continue;
-        }
-        let mut score: i64 = 0;
-        if stem_hit {
-            score += 1000;
-        }
-        if title_hit {
-            score += 300;
-        }
-        score += 200 - i64::from(line_no.min(200)); // 越靠前越相关
-        hits.push(SearchHit {
-            path: abs.clone(),
-            rel: rel.clone(),
-            root: root_s.clone(),
-            line: line_no,
-            text: truncate_chars(line.trim(), SEARCH_TEXT_MAX),
-            score,
-        });
-        file_hits += 1;
-    }
-}
-
-/// 库级全文搜索:扫 roots.json 全部根(is_doc + skip_dir_name 过滤,>8MB 文件跳过,
-/// 非 UTF-8 读不出就跳过),大小写不敏感子串匹配。
-/// **排序(2026-10-25 加)**:先按放大池子收集(名字命中/标题命中/行号靠前得分),
-/// 再按得分降序 → 行号升序 → 路径升序 排好,**最后**才截到 limit —— 这样"最相关的在前",
-/// 而不是"目录遍历最先撞上的在前"。单文件最多 SEARCH_PER_FILE 条,防一个文件刷满屏。
-/// 全程跑在 spawn_blocking,不占主线程。
-#[tauri::command]
-async fn search_library(query: String, limit: Option<usize>) -> Vec<SearchHit> {
-    let needle = query.trim().to_lowercase();
-    if needle.is_empty() {
-        return vec![];
-    }
-    let cap = limit.unwrap_or(SEARCH_LIMIT_DEFAULT);
-    if cap == 0 {
-        return vec![];
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        let Ok(app) = app_handle() else {
-            return vec![];
-        };
-        let Ok(roots) = read_roots(&app) else {
-            return vec![];
-        };
-        let mut hits: Vec<SearchHit> = Vec::new();
-        let pool = cap.saturating_mul(6).clamp(600, 3000);
-        for r in roots {
-            if hits.len() >= pool {
-                break;
-            }
-            let root = PathBuf::from(&r.path);
-            search_dir(&root, &root, &needle, pool, 0, &mut hits);
-        }
-        hits.sort_by(|a, b| {
+impl SearchPool {
+    fn compact(&mut self) {
+        self.hits.sort_by(|a, b| {
             b.score
                 .cmp(&a.score)
                 .then(a.line.cmp(&b.line))
                 .then(a.path.cmp(&b.path))
         });
-        hits.truncate(cap);
-        hits
+        self.hits.truncate(self.cap);
+    }
+
+    fn visit(&mut self, dir: &Path, root: &Path, query: &str, depth: usize) {
+        if depth > MAX_DEPTH {
+            self.skipped += 1;
+            return;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            self.skipped += 1;
+            return;
+        };
+        for entry in entries {
+            let Ok(ent) = entry else {
+                self.skipped += 1;
+                continue;
+            };
+            let path = ent.path();
+            let Ok(ft) = ent.file_type() else {
+                self.skipped += 1;
+                continue;
+            };
+            let name = ent.file_name().to_string_lossy().into_owned();
+            if ft.is_dir() && !skip_dir_name(&name) {
+                self.visit(&path, root, query, depth + 1);
+            } else if ft.is_file() && is_doc(&name) && self.seen.insert(cage_key(&path)) {
+                if self.file(&path, root, query).is_err() {
+                    self.skipped += 1;
+                }
+                // Bound result memory, not the number of documents searched.
+                if self.hits.len() >= self.cap * 2 {
+                    self.compact()
+                }
+            }
+        }
+    }
+
+    fn file(&mut self, path: &Path, root: &Path, query: &str) -> Result<(), String> {
+        let doc = document_io::read(path)?;
+        let stem = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_lowercase();
+        let name_score = if stem == query {
+            1800
+        } else if stem.contains(query) {
+            1000
+        } else {
+            0
+        };
+        let title = doc
+            .raw
+            .lines()
+            .find(|line| line.trim_start().starts_with("# "))
+            .unwrap_or("")
+            .to_lowercase();
+        let base = name_score + if title.contains(query) { 300 } else { 0 };
+        let mut count = 0;
+        for (idx, line) in doc.raw.lines().enumerate() {
+            if !line.to_lowercase().contains(query) {
+                continue;
+            }
+            let n = (idx + 1) as u32;
+            self.hits.push(SearchHit {
+                path: path.to_string_lossy().into_owned(),
+                rel: rel_posix(root, path),
+                root: root.to_string_lossy().into_owned(),
+                line: n,
+                text: truncate_chars(line.trim(), SEARCH_TEXT_MAX),
+                score: base + 200 - i64::from(n.min(200)),
+            });
+            count += 1;
+            if count == SEARCH_PER_FILE {
+                break;
+            }
+        }
+        if count == 0 && name_score > 0 {
+            self.hits.push(SearchHit {
+                path: path.to_string_lossy().into_owned(),
+                rel: rel_posix(root, path),
+                root: root.to_string_lossy().into_owned(),
+                line: 1,
+                text: truncate_chars(doc.raw.lines().next().unwrap_or(""), SEARCH_TEXT_MAX),
+                score: name_score,
+            });
+        }
+        Ok(())
+    }
+}
+
+#[tauri::command]
+async fn search_library(
+    query: String,
+    limit: Option<usize>,
+    summary: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let cap = limit.unwrap_or(SEARCH_LIMIT_DEFAULT).min(3000);
+    let needle = query.trim().to_lowercase();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut search = SearchPool {
+            cap,
+            ..Default::default()
+        };
+        if !needle.is_empty() && cap > 0 {
+            let app = app_handle()?;
+            for entry in read_roots(&app)? {
+                let root = Path::new(&entry.path);
+                search.visit(root, root, &needle, 0);
+            }
+            search.compact();
+        }
+        if summary == Some(true) {
+            Ok(serde_json::json!({"hits":search.hits,"skipped":search.skipped}))
+        } else {
+            serde_json::to_value(search.hits).map_err(|e| e.to_string())
+        }
     })
     .await
-    .unwrap_or_default()
+    .map_err(|e| e.to_string())?
 }
 
 // ───────────────────────── 外部文件变更监听 ─────────────────────────
 
 /// 常驻持有的目录 watcher(同一时刻只有一个;watch_file 再调用会用新值替换旧值并析构旧的)。
-static FS_WATCHER: std::sync::Mutex<Option<notify::RecommendedWatcher>> =
+static FS_WATCHER: std::sync::Mutex<Option<(String, notify::RecommendedWatcher)>> =
     std::sync::Mutex::new(None);
 
 /// 监听某个文件**所在目录**(非递归),命中该文件即 `emit("fs-changed", 绝对路径)`;
@@ -1561,12 +1460,9 @@ static FS_WATCHER: std::sync::Mutex<Option<notify::RecommendedWatcher>> =
 /// 传 None 取消监听。watcher 常驻进程(绝不在这里 drop),重复调用替换旧目标不留僵尸。
 #[tauri::command]
 fn watch_file(path: Option<String>) -> Result<(), String> {
-    // 先拆旧:watcher 一析构,回调连同 Sender 一起没了,旧协调线程随即退出(≤300ms)
-    {
-        let mut slot = FS_WATCHER.lock().map_err(|e| format!("监听锁失败: {e}"))?;
-        *slot = None;
-    }
+    let mut slot = FS_WATCHER.lock().map_err(|e| format!("监听锁失败: {e}"))?;
     let Some(path) = path.filter(|p| !p.trim().is_empty()) else {
+        *slot = None;
         return Ok(());
     };
     let target = PathBuf::from(&path);
@@ -1579,6 +1475,10 @@ fn watch_file(path: Option<String>) -> Result<(), String> {
     }
     let app = app_handle()?;
     let target_key = cage_key(&target);
+    if slot.as_ref().is_some_and(|(k, _)| k == &target_key) {
+        return Ok(());
+    }
+    let key = target_key.clone();
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         let Ok(ev) = res else { return };
@@ -1606,8 +1506,7 @@ fn watch_file(path: Option<String>) -> Result<(), String> {
             let _ = app.emit("fs-changed", latest);
         }
     });
-    let mut slot = FS_WATCHER.lock().map_err(|e| format!("监听锁失败: {e}"))?;
-    *slot = Some(watcher);
+    *slot = Some((key, watcher));
     Ok(())
 }
 
@@ -1633,8 +1532,16 @@ fn export_pdf(html_path: String, pdf_path: String) -> Result<String, String> {
         return Err(format!("导出 HTML 不存在: {html_path}"));
     }
     let browser = find_headless_browser()?;
-    let url = format!("file:///{}", html_path.replace('\\', "/").replace(' ', "%20"));
-    let profile = std::env::temp_dir().join(format!("tmmd-pdf-profile-{}", std::process::id()));
+    let url = tauri::Url::from_file_path(Path::new(&html_path))
+        .map_err(|_| "BAD_PRINT_PATH".to_string())?;
+    let requested = PathBuf::from(&pdf_path);
+    if ext_of(&requested) != "pdf" {
+        return Err("BAD_PRINT_PATH".into());
+    }
+    let tmp = document_io::temporary(&requested, "print.pdf")?;
+    let pdf_path = tmp.0.to_string_lossy().into_owned();
+    let profile =
+        std::env::temp_dir().join(format!("tmmd-pdf-profile-{}", document_io::unique_id()));
     let mut cmd = hidden_cmd(&browser);
     cmd.args([
         // 2026-10-26 实测:本机唯一内核(ego lite 的 Chromium)在 `--headless=new` 与旧式 `--headless`
@@ -1647,33 +1554,21 @@ fn export_pdf(html_path: String, pdf_path: String) -> Result<String, String> {
         "--no-pdf-header-footer",
         &format!("--user-data-dir={}", profile.display()),
         &format!("--print-to-pdf={pdf_path}"),
-        &url,
+        url.as_str(),
     ]);
-    let started = std::time::SystemTime::now();
-    // 4 **先清掉目标再打印**:判据是"产物出现",而同一个文档导出第二次时上一轮那份 PDF 就在那儿 ——
-    //   不清理就会在浏览器还没打印完时"成功"返回旧文件(2026-10-26 实测:同一文档第二次导出
-    //   665ms 就返回,产物是上一轮的空白页)。清不掉(被 PDF 阅读器占着)时靠下面的 mtime 新鲜度兜底:
-    //   只认本次 spawn **之后**写出来的文件。
-    let _ = fs::remove_file(&pdf_path);
     let mut child = cmd.spawn().map_err(|e| format!("起无头浏览器失败: {e}"))?;
     let size_of = |p: &str| fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-    let fresh = |p: &str| {
-        fs::metadata(p)
-            .and_then(|m| m.modified())
-            .map(|t| t >= started)
-            .unwrap_or(false)
-    };
     let deadline = Instant::now() + Duration::from_secs(PDF_WAIT_SECS);
     let mut last = 0u64; // 连续两次量到同一个大小才算写完(避免读到半截 PDF)
     let mut produced = false;
     while Instant::now() < deadline {
         let now = size_of(&pdf_path);
-        if now > 0 && now == last && fresh(&pdf_path) {
+        if now > 0 && now == last && has_pdf_magic(&pdf_path) {
             produced = true;
             break;
         }
         last = now;
-        if child.try_wait().ok().flatten().is_some() && now > 0 && fresh(&pdf_path) {
+        if child.try_wait().ok().flatten().is_some() && now > 0 && has_pdf_magic(&pdf_path) {
             // 浏览器自己退了、产物也在 → 就是成功(有些分支交接完就立刻退出)
             produced = true;
             break;
@@ -1695,17 +1590,33 @@ fn export_pdf(html_path: String, pdf_path: String) -> Result<String, String> {
         // 完整吃掉:E11 会拿本文件全部中文错误串喂 trErr,EN 面留一个汉字就是红的。
         return Err("PDF 未生成;可改用「打印 / 存 PDF」手动另存".to_string());
     }
-    Ok(pdf_path)
+    let target = document_io::vacant_export(&requested)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp.0)
+        .and_then(|f| f.sync_all())
+        .map_err(|e| e.to_string())?;
+    document_io::publish_new(&tmp.0, &target)?;
+    Ok(target.to_string_lossy().into_owned())
 }
 
-/// 产物是不是真 PDF:读前 5 字节比对 `%PDF-`。不是就不许报成功(审计 D-10 / B8)。
 fn has_pdf_magic(p: &str) -> bool {
-    use std::io::Read as _;
+    use std::io::{Read, Seek, SeekFrom};
     let Ok(mut f) = fs::File::open(p) else {
         return false;
     };
     let mut head = [0u8; 5];
-    f.read_exact(&mut head).is_ok() && &head == b"%PDF-"
+    if f.read_exact(&mut head).is_err() || &head != b"%PDF-" {
+        return false;
+    }
+    let n = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if n < 50 || f.seek(SeekFrom::Start(n.saturating_sub(1024))).is_err() {
+        return false;
+    }
+    let mut end = Vec::new();
+    f.read_to_end(&mut end).is_ok()
+        && end.windows(5).any(|s| s == b"%%EOF")
+        && end.windows(9).any(|s| s == b"startxref")
 }
 
 /// 找一个可用的 Chromium 内核浏览器(Edge 先,Chrome 后)。顺序:
@@ -1790,18 +1701,15 @@ fn export_file(path: String, content: String) -> Result<String, String> {
     if ext != "html" && ext != "htm" {
         return Err("仅支持 .html / .htm 文件".into());
     }
-    // 写盘前先把目标解析到最近的祖先真身(B5):junction / symlink 不会把"看起来在导出目录"的写带出去
-    let target = resolve_nearest(p)?;
-    fs::write(&target, content).map_err(|e| format!("导出失败: {e}"))?;
-    // 直接返回绝对路径:canonicalize 在 Windows 会带上 `\\?\` 前缀,喂给 start/浏览器反而出问题
-    let abs = if p.is_absolute() {
+    let requested = if p.is_absolute() {
         p.to_path_buf()
     } else {
-        std::env::current_dir()
-            .map(|d| d.join(p))
-            .unwrap_or_else(|_| p.to_path_buf())
+        std::env::current_dir().map_err(|e| e.to_string())?.join(p)
     };
-    Ok(abs.to_string_lossy().into_owned())
+    let _guard = document_io::lock()?;
+    let target = document_io::vacant_export(&requested)?;
+    document_io::replace(&target, content.as_bytes(), None, true)?;
+    Ok(target.to_string_lossy().into_owned())
 }
 
 /// 用系统默认程序打开一个**白名单内的**目标:http / https / mailto 链接,或真实存在的本地文件/目录。
@@ -2112,7 +2020,19 @@ fn pending_update(st: &UpdateState, cur: &str, force: bool) -> Option<UpdateMani
         .cloned()
 }
 
-/// 检查更新。`Some` = **确实存在**比当前更新的版本(不再因为节流而假装"已是最新")。
+fn should_check_update(
+    previous: Option<&str>,
+    last: Option<u64>,
+    current: &str,
+    now: u64,
+    force: bool,
+) -> bool {
+    force
+        || previous != Some(current)
+        || last.map_or(true, |t| t > now || now - t >= UPDATE_CHECK_INTERVAL)
+}
+
+/// Cached alerts are independent from network throttling.
 ///
 /// 2026-10-29 实测缺陷(用户报「有新版本完全没有任何提示」):旧版把"省一次网络请求"和
 /// "要不要告诉用户"混在同一个 `if` 里 —— 节流命中就 `Ok(None)`,前端于是显示"已是最新版本"。
@@ -2126,12 +2046,13 @@ fn update_check(app: tauri::AppHandle, force: Option<bool>) -> Result<Option<Upd
     let mut st = read_update_state(&app);
     let now = now_secs();
     let cur = env!("CARGO_PKG_VERSION");
-    // 打网络的三个条件:强制检查 / 距上次成功检查够 24h / **当前这个版本还没查过**。
-    let net = force
-        || (st.checked_by_version.as_deref() != Some(cur)
-            && st
-                .last_checked
-                .map_or(true, |l| now.saturating_sub(l) >= UPDATE_CHECK_INTERVAL));
+    let net = should_check_update(
+        st.checked_by_version.as_deref(),
+        st.last_checked,
+        cur,
+        now,
+        force,
+    );
     if !net {
         return Ok(pending_update(&st, cur, force));
     }
@@ -2371,6 +2292,7 @@ fn update_install(app: tauri::AppHandle, path: String) -> Result<(), String> {
          Add-Content -LiteralPath $log -Value ((Get-Date).ToString('s') + ' helper start pid={pid} target=' + $Target)\r\n\
          Start-Sleep -Milliseconds 800\r\n\
          Wait-Process -Id {pid} -Timeout 120\r\n\
+         if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ Add-Content -LiteralPath $log -Value 'close timeout'; exit 1 }}\r\n\
          Add-Content -LiteralPath $log -Value 'app exited, launching installer'\r\n\
          {launch}\r\n\
          Add-Content -LiteralPath $log -Value ('launch returned ' + $LASTEXITCODE)\r\n\
@@ -2604,25 +2526,12 @@ pub fn run() {
     // 一条 e2e 都跑不了 —— 而且为了让验证实例起来还得先把用户的窗口关掉。
     // 该变量本来就是验证专用(`launch-on-secondary.ps1` 写它),不影响正常安装版。
     let builder = if std::env::var_os("TMMD_TEST_NOACTIVATE").is_none() {
-        builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-            // 第二及以后实例:argv[1..] = 双击/关联/命令行传进来的文档路径 → 逐个转发前端渲染。
-            // v1.9.3:旧实现只取 argv[1],一次传多个文件时后面的全丢。
-            let mut forwarded = false;
-            for p in argv.iter().skip(1) {
-                if !p.starts_with('-') {
-                    if let Some(ext) = Path::new(p.as_str()).extension().and_then(|e| e.to_str()) {
-                        if DOC_EXTS.contains(&ext.to_ascii_lowercase().as_str()) || TEXT_EXTS.contains(&ext.to_ascii_lowercase().as_str()) {
-                            let _ = app.emit("open-file", p.clone());
-                            forwarded = true;
-                        }
-                    }
-                }
-            }
-            if !forwarded && argv.len() > 1 {
-                // 不是文档参数(旧行为:盲目转发第一个)也照旧转一次,避免"点了没反应"
-                if let Some(p) = argv.get(1) {
-                    let _ = app.emit("open-file", p.clone());
-                }
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            let paths = queued_documents(argv.into_iter().skip(1), Path::new(&cwd));
+            // Do not lose a second activation between setup and JS listener registration.
+            let forwarded = app.state::<StartupPending>().accept(paths);
+            for path in forwarded {
+                let _ = app.emit("open-file", path);
             }
             // v1.9.3:验证/自动化实例(TMMD_TEST_NOACTIVATE)不许抢焦点 —— 旧实现无条件
             // set_focus(),会把用户从当前窗口踢开(审计 B16)。
@@ -2639,9 +2548,9 @@ pub fn run() {
     };
     builder
         .setup(|app| {
-            // 冷启动(首个进程):argv[1] 可能带着 .md 路径,先存起来等前端就绪再取
-            let first = std::env::args().nth(1);
-            *app.state::<StartupPending>().0.lock().unwrap() = first;
+            let cwd = std::env::current_dir().unwrap_or_default();
+            let startup = queued_documents(std::env::args().skip(1), &cwd);
+            let _ = app.state::<StartupPending>().accept(startup);
             // 命令里拿 app(配置目录 / emit 事件)的唯一通道
             let _ = APP_HANDLE.set(app.handle().clone());
             // 尺寸自适应:还原上次几何(v2=物理坐标+按坐标找屏,副屏也能原样还原),否则主屏工作区 88% 居中;
@@ -2729,6 +2638,8 @@ pub fn run() {
             pick_save,
             open_path,
             pick_folder,
+            document_revision,
+            copy_draft,
             pick_file,
             list_md_tree,
             read_text,
@@ -2755,11 +2666,38 @@ pub fn run() {
 
 /// 冷启动待打开路径：setup 时存入，前端 boot 后取走（取后清空，避免重复打开）
 #[derive(Default)]
-struct StartupPending(std::sync::Mutex<Option<String>>);
+struct StartupPending(std::sync::Mutex<(bool, Vec<String>)>);
+
+fn queued_documents(paths: impl IntoIterator<Item = String>, cwd: &Path) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    paths
+        .into_iter()
+        .filter(|p| !p.starts_with('-') && is_openable(Path::new(p)))
+        .map(|p| cwd.join(p))
+        .filter(|p| seen.insert(cage_key(p)))
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect()
+}
+
+impl StartupPending {
+    fn accept(&self, paths: Vec<String>) -> Vec<String> {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 {
+            return paths;
+        }
+        state.1.extend(paths);
+        Vec::new()
+    }
+    fn ready(&self) -> Vec<String> {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.0 = true;
+        std::mem::take(&mut state.1)
+    }
+}
 
 #[tauri::command]
-fn pending_open(state: tauri::State<StartupPending>) -> Result<Option<String>, String> {
-    Ok(state.0.lock().unwrap().take())
+fn pending_open(state: tauri::State<StartupPending>) -> Result<Vec<String>, String> {
+    Ok(state.ready())
 }
 
 /// 文件关联：打开系统"默认应用"设置页。Windows 10+ 不允许程序静默自设默认
@@ -3407,3 +3345,6 @@ fn get_glass_state(win: tauri::WebviewWindow) -> Result<serde_json::Value, Strin
         Err("仅 Windows 支持".to_string())
     }
 }
+
+#[cfg(test)]
+mod regression;

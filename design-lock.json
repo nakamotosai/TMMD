@@ -4,10 +4,17 @@
   "locked_at": "2026-10-26",
   "locked_by": "用户拍板(本轮实拍 + 「可以的做吧」= 认可中性玻璃方案)",
   "note": "值只此一处:锁里是**决策与判据**,具体 CSS 变量值住在 ui-reader/app.css 的 :root,禁两处重复值。",
+  "v2_1_0_20261214": {
+    "scope": "v2.1.0 工作区与文件修订。以下变更优先于旧版本视觉快照；旧实测值仅为历史证据。",
+    "workspace": "设置 / 主题 / 工作区：排版（820px 阅读上限，首标题衬线，宽窗对照编辑）或经典（中性、单栏优先）。代码预设为非衬线题头。两者始终共享同一份草稿与文件命令。",
+    "layout": "880px 以下侧栏作抽屉；宽窗侧栏实际占位并保留可见段落。编辑对照至少需 1020px 窗口和 760px 工作区；高度≤445px 启用矮窗工具栏。",
+    "verification": "e2e/README.md 的离线合同测试、原生临时目录回归与三语检查。原生壳层与安装包另行验收；壁纸与不同缩放组合需要独立实机检查。",
+    "contrast": "浅色代码板使用 app.css 的专属深色 token；不修改 vendor 主题。实际像素测量应在独立桌面测试环境重做。"
+  },
   "values": {
     "glass": {
-      "default_concentration": 40,
-      "presets": { "weak": 20, "medium": 40, "strong": 70 },
+      "default_concentration": 36,
+      "presets": { "weak": 22, "medium": 36, "strong": 65 },
       "ssot": "app.js 的 GLASS_CONC_DEFAULT + ui-reader/app.css :root[--glass]",
       "why": "整窗一整块 acrylic:DWM 只出模糊(alpha=1),浓度全由页面层画,两处不相乘"
     },
@@ -25,17 +32,17 @@
     "glass_panel": {
       "controls": "总开关 + 材质 + 系统状态 + 整窗底色(草稿/预览/应用)+ 氛围三档 + **浓度拖动条** + 文字阴影",
       "ssot": "浓度只有一个本源 S.glass.conc:三档预设写它,拖动条也写它;--glass 由 applyGlass 落 CSS,回显(滑条值/读数/按钮高亮)只此一处",
-      "slider": "浓度 1–100%、步长 1;拖动只落 CSS 变量,不调 applyGlassMaterial(glassSplit 的 dwm 恒 1,浓度已不影响 DWM 份额),免得每帧打后端",
-      "atmos_map": "atmosOf(conc):≥60 strong / ≤25 weak / 其余 medium —— 存档迁移与拖动条共用同一映射(v1.8.16 收,原先两处各写一份)",
+      "slider": "浓度 5–92%、步长 1;拖动只落 CSS 变量,不调 applyGlassMaterial(glassSplit 的 dwm 恒 1,浓度已不影响 DWM 份额),免得每帧打后端",
+      "atmos_map": "atmosOf(conc):≥56 strong / ≤26 weak / 其余 medium —— 存档迁移与拖动条共用同一映射(v1.8.16 收,原先两处各写一份)",
       "why": "R12b 删的是**分表面**滑条(base/chrome/reader/pop;单一浓度才'像一整块',该删),但**总浓度**被一起收掉只剩三档跳;2026-10-26 用户要求拖回来(「应该可以用滚拖动条来拖动透明度」)",
       "gate": "e2e/r12f K1–K3"
     },
     "text_halo": {
-      "default_percent": 55,
+      "default_percent": 60,
       "range": [0, 100],
-      "ssot": "ui-reader/app.css --halo-k(0.55)+ 玻璃面板「文字阴影」滑条 + app.js HALO_DEFAULT",
-      "why": "铬层/侧栏仍直接叠在模糊壁纸上,保留 55;正文站在 --reader-add 的纸上,另走 --halo-k-reader = --halo-k × .68(默认峰值 α≈0.34),两侧都不发虚。",
-      "reader_factor": ".68(≈37/55);滑条拖到 0 两边一起停,拖到 100 正文也只到 68%"
+      "ssot": "ui-reader/app.css --halo-k(0.60)+ 玻璃面板「文字阴影」滑条 + app.js HALO_DEFAULT",
+      "why": "窗体阴影沿用当前用户值。浅色正文和导出打印均不加字边。",
+      "reader_factor": "当前以 --text-halo 为准；不额外写入用户玻璃设置。"
     },
     "light_theme": {
       "locked_at": "2026-10-26(v1.8.14 定案「B:浅色 = 中性白纸」)",
@@ -59,7 +66,7 @@
       "why": "hljs 主题(vendor/hljs-atom-one-dark)是给深色底配的:它自带 background:#282c34,其 token 绿 #98c379 / 橙 #d19a66 / 灰 #5c6370 对浅色代码板只有 1.7–4.0:1。v1.8.14 只改了 chrome(板/墨/晕),漏了 token —— 而 token 是字。",
       "rule": "每个 hljs token 对「最坏合成下的代码板」(暗壁纸 34,38,43 + 90% 窗口板 + 凹槽)≥4.5:1;判据 = e2e/r12g #27(只断言浅色;深色 token 是厂商原值,压不到 4.5 属既有状态,不在范围)",
       "recess": "浅色代码块凹槽 = 纯黑 glass×.20(深色仍是 glass×.42)。旧值 .42 在浅色板上是「一块大灰」rgb(186,185,183),会逼得 token 只能压到近黑",
-      "tokens": { "comment/quote": "#545458", "keyword/doctag/formula": "#90218e", "section/name/deletion/subst": "#92372f", "literal": "#015b80", "string/regexp/addition/attribute": "#2f5f2f", "number/attr/type/variable": "#724e01", "title/symbol/link/bullet/meta": "#2b51a3", "built_in/class-title": "#724e01" },
+      "tokens": { "comment/quote": "#545458", "keyword/doctag/formula": "#792279", "section/name/deletion/subst": "#88352d", "literal": "#045373", "string/regexp/addition/attribute": "#2c572c", "number/attr/type/variable": "#684802", "title/symbol/link/bullet/meta": "#284987", "built_in/class-title": "#684802" },
       "measured": "最坏合成 4.70 / 亮壁纸 5.62;代码块板 rgb(218,215,212)、块内正文 10.33:1(tools/verify/light-contrast.mjs 合成 J 文档)",
       "source": "色相沿用 atom-one-light(浅色主题的正统),亮度压到可读区;只在 app.css 的 :root[data-theme=light] 作用域里覆盖 color,不动 vendor 文件"
     },

@@ -8,30 +8,26 @@
 
 # TMMD
 
-![TMMD v2.0.0 hero — pure neutral black-acrylic Markdown reader for Windows](assets/readme/hero.svg)
+![TMMD v2.1.0 hero — pure neutral black-acrylic Markdown reader for Windows](assets/readme/hero.svg)
 
-TMMD is a transparent local-first Markdown reader for Windows, rebuilt on Tauri 2 (Rust + WebView2). Pure neutral black acrylic lets colourful desktop wallpapers breathe through with zero colour cast, paired with a 120Hz+ 3-state floating sidebar, one-click folder reveal, and zero telemetry.
+TMMD is a local Markdown reader and editor for Windows. Move from reading to editing without leaving a document. Studio pairs Markdown source with the rendered page on wider windows; Classic keeps the familiar single-column view.
 
-👉 **[Website (tmmd.ouuut.com)](https://tmmd.ouuut.com/)** · **[Download v2.0.0 Installer (3.1 MB)](https://github.com/nakamotosai/TMMD/releases/download/v2.0.0/TMMD_2.0.0_x64-setup.exe)** · **[Release Notes](https://github.com/nakamotosai/TMMD/releases/tag/v2.0.0)**
+👉 **[Website (tmmd.ouuut.com)](https://tmmd.ouuut.com/)** · **[Download v2.1.0 Installer (3.15 MiB)](https://github.com/nakamotosai/TMMD/releases/download/v2.1.0/TMMD_2.1.0_x64-setup.exe)** · **[Release Notes](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0)**
 
-## Highlights (v2.0.0)
+## Highlights (v2.1.0)
 
-- **Pure neutral black acrylic (`#0a0a0c`)** — zero blue, green, or amber cast; vibrant wallpapers stay true behind crisp high-contrast typography, with automatic solid fallback when Windows transparency or high-contrast mode is active
-- **Solid Black vs. Frosted Acrylic (2-choice material cards)** — toggle glass vs. solid obsidian in one click, tune opacity live from 5% to 92%, adjust text halo & window tint, and switch between 5 dark/light palettes (`Obsidian Acrylic`, `Smoked Slate`, `Gruvbox`, `Neutral Frost`, `Warm Paper`)
-- **120Hz+ GPU-composited 3-state floating sidebar** — cycle smoothly between an expanded obsidian island, a hovering 44px mini icon rail, and completely hidden from the top-left toggle with zero text reflow
-- **Ultra-clean 34px topbar + centred Prism Dock & sculpted Launchpad** — minimal window chrome up top; everyday tools (tree, outline, reveal folder, copy path, edit, find, star, settings gear, auto-hide pin) sit cleanly in a centred bottom floating dock
-- **Reveal in Folder (`Ctrl+Shift+R`)** — native `reveal_in_folder` command opens Windows Explorer and highlights the active `.md` file straight from the path bar, Prism Dock, floating rail, Launchpad, or context menu
-- **Minimalist folded-paper icon** — pixel-tuned across 16–256px for crisp restraint on both dark desktops and light Explorer lists
-- **Local-first & private** — strict canonicalized path-cage; no cloud, no telemetry, no accounts
-- **Full Markdown & reading comfort** — GitHub-flavoured Markdown via [marked](https://github.com/markedjs/marked), math via [KaTeX](https://github.com/KaTeX/KaTeX), syntax highlighting via [highlight.js](https://github.com/highlightjs/highlight.js), zero-dependency footnotes, reading map, synced outline, per-file resume, Ctrl+F in-doc find, ranked library search, and focus / F11 modes
-- **Editor that behaves** — atomic writes (CRLF/BOM/encoding preserved), external-change conflict guard, close guard, Tab & multi-line indent, Ctrl+H replace, typewriter scrolling, and 4 inline code styles (highlighter, underline, plain, faint base)
-- **Window manners & export** — per-monitor physical pixel geometry memory, zero console flash on child spawns, single-file HTML export with inlined images, direct headless-Chromium PDF export, and in-app SHA-256 verified silent updater
+- **A workspace for long documents** — Studio limits the reading column to 820 px, tracks your current section and shows a live preview where space permits. The sidebar becomes a drawer on narrow windows. Choose Classic in Settings → Theme to stay in one column.
+- **Save a copy without saving over the original** — Save As writes to the destination only. Cancelling leaves your draft intact. Closing or updating checks all open tabs for unsaved edits.
+- **See what changed on disk** — review the first differing lines side by side, then keep editing, keep both files, or explicitly confirm an overwrite. A newly changed file is checked again before writing.
+- **Preserve the file format** — supports UTF-8 (with or without BOM), BOM-marked UTF-16LE/BE and GB18030. The 8 MiB limit applies to encoded bytes, including line endings and BOM.
+- **Export the full document** — choose the saved text or draft before export. HTML and PDF use distinct, non-overwriting output names. Very long drafts switch to on-demand preview.
+- **Keep your reading tools** — light and dark palettes, acrylic or solid backgrounds, an outline, library search, math, syntax highlighting, bookmarks and file reveal (Ctrl+Shift+R). No account required.
 
 ## Screenshots
 
-<img src="assets/readme/screenshot.png" alt="TMMD v2.0.0 main window showing pure neutral black acrylic, expanded floating sidebar island, and centred Prism Dock" width="100%">
+<img src="assets/readme/screenshot.png" alt="TMMD 2.1.0 Studio: the document outline, reading column and floating controls" width="100%">
 
-*TMMD v2.0.0 running on Windows: pure neutral black acrylic over a vibrant desktop wallpaper, floating rounded sidebar island on the left, 34px minimal titlebar on top, and the centred Prism Dock at the bottom. See [tmmd.ouuut.com](https://tmmd.ouuut.com/) for light theme, Solid vs. Frosted settings, and Launchpad views.*
+*The Windows release build showing an example field journal. The screenshot uses the solid background; switch to acrylic in Settings.*
 
 ## Requirements
 
@@ -58,6 +54,7 @@ Frontend (`ui-reader/`) is a vanilla HTML/CSS/JS single-page app. The Rust backe
 | `pick_folder` / `pick_file` | Pick a library root folder / a single document |
 | `list_md_tree` | List `.md` files under a root (mtime + name sorted) |
 | `read_text` / `write_text` | Read / atomic write inside a registered root (path-cage enforced) |
+| `document_revision` / `copy_draft` | Read the current file revision / save a conflict copy without touching the external edit |
 | `create_file` / `rename_file` / `delete_file` | Create, rename, or move to Recycle Bin inside a root |
 | `open_path` / `save_path` / `pick_save` | Open / save single files outside the library |
 | `load_roots` / `save_roots` | Persist registered library roots (`roots.json` in config dir) |
@@ -91,9 +88,10 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled frontend librar
 
 > Full changelog in [`docs/CHANGELOG.md`](docs/CHANGELOG.md); live product page at [tmmd.ouuut.com](https://tmmd.ouuut.com/).
 
-- **Status**: **v2.0.0** released (2026-12-01) · `TMMD_2.0.0_x64-setup.exe` (`3,276,162 bytes`, SHA-256 `8e663f50…7ad6c053`), tag `v2.0.0`, GitHub Release serves as the live in-app update channel.
-- **v2.0.0**: Pure neutral black acrylic (`#0a0a0c`), 120Hz+ GPU-composited 3-state floating sidebar (expanded island / floating mini rail / hidden) with zero text reflow, ultra-clean 34px topbar + centred Prism Dock, Solid Black vs. Frosted Acrylic 2-choice visual cards, sculpted Launchpad, `reveal_in_folder` (`Ctrl+Shift+R`), and 16–256px folded-paper icon.
-- **Mirrors**: GitHub (`origin`) + self-hosted Gitea (`gitea`) synced at `v2.0.0`.
+- **Windows x64 · current release** · [v2.1.0](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0) · 2026-12-14 · `TMMD_2.1.0_x64-setup.exe` (3,302,969 B)
+- SHA-256: `d6a317c583adc3c07a7094e7d5f3b3a5eb909370946aba8aafdc10dcdb6e5ab5`
+- The built-in updater uses the GitHub release manifest and SHA-256. The installer is not Authenticode-signed. Download it only from this repository.
+- See [e2e/README.md](e2e/README.md) for the isolated reader regression suite. Save your work before installing: in-memory drafts are not a crash recovery service.
 
 ---
 

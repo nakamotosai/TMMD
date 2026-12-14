@@ -19,6 +19,16 @@ description = "Allow read_text under path cage"
 commands.allow = ["read_text"]
 
 [[permission]]
+identifier = "allow-document-revision"
+description = "Read the current document revision for a checked edit or a file selection"
+commands.allow = ["document_revision"]
+
+[[permission]]
+identifier = "allow-copy-draft"
+description = "Keep both versions in a new exclusively created sibling without changing the original"
+commands.allow = ["copy_draft"]
+
+[[permission]]
 identifier = "allow-write-text"
 description = "Allow write_text under path cage"
 commands.allow = ["write_text"]
