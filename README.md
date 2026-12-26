@@ -8,13 +8,15 @@
 
 # TMMD
 
-![TMMD v2.1.0 hero — pure neutral black-acrylic Markdown reader for Windows](assets/readme/hero.svg)
+![TMMD v2.1.1 hero — pure neutral black-acrylic Markdown reader for Windows](assets/readme/hero.svg)
 
 TMMD is a local Markdown reader and editor for Windows. Move from reading to editing without leaving a document. Studio pairs Markdown source with the rendered page on wider windows; Classic keeps the familiar single-column view.
 
-👉 **[Website (tmmd.ouuut.com)](https://tmmd.ouuut.com/)** · **[Download v2.1.0 Installer (3.15 MiB)](https://github.com/nakamotosai/TMMD/releases/download/v2.1.0/TMMD_2.1.0_x64-setup.exe)** · **[Release Notes](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0)**
+👉 **[Website (tmmd.ouuut.com)](https://tmmd.ouuut.com/)** · **[Download v2.1.1 Installer (3.15 MiB)](https://github.com/nakamotosai/TMMD/releases/download/v2.1.1/TMMD_2.1.1_x64-setup.exe)** · **[Release Notes](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.1)**
 
-## Highlights (v2.1.0)
+## Highlights (v2.1.1)
+
+- **Reliable local media & links (v2.1.1)** — properly decodes percent-encoded local paths (spaces, CJK, `file://`, `?query#hash`) without double-encoding, and resolves raw HTML `<img>`/`<video>`/`<audio>`/`<source>` relative paths cleanly.
 
 - **A workspace for long documents** — Studio limits the reading column to 820 px, tracks your current section and shows a live preview where space permits. The sidebar becomes a drawer on narrow windows. Choose Classic in Settings → Theme to stay in one column.
 - **Save a copy without saving over the original** — Save As writes to the destination only. Cancelling leaves your draft intact. Closing or updating checks all open tabs for unsaved edits.
@@ -25,9 +27,9 @@ TMMD is a local Markdown reader and editor for Windows. Move from reading to edi
 
 ## Screenshots
 
-<img src="assets/readme/screenshot.png" alt="TMMD 2.1.0 Studio: the document outline, reading column and floating controls" width="100%">
+<img src="assets/readme/screenshot.png" alt="TMMD 2.1.1 Studio: the document outline, reading column and floating controls" width="100%">
 
-*The Windows release build showing an example field journal. The screenshot uses the solid background; switch to acrylic in Settings.*
+*The Windows release build showing an example field journal (UI unchanged since v2.1.0). The screenshot uses the solid background; switch to acrylic in Settings.*
 
 ## Requirements
 
@@ -88,8 +90,8 @@ See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for bundled frontend librar
 
 > Full changelog in [`docs/CHANGELOG.md`](docs/CHANGELOG.md); live product page at [tmmd.ouuut.com](https://tmmd.ouuut.com/).
 
-- **Windows x64 · current release** · [v2.1.0](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0) · 2026-12-14 · `TMMD_2.1.0_x64-setup.exe` (3,302,969 B)
-- SHA-256: `d6a317c583adc3c07a7094e7d5f3b3a5eb909370946aba8aafdc10dcdb6e5ab5`
+- **Windows x64 · current release** · [v2.1.1](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.1) · 2026-12-27 · `TMMD_2.1.1_x64-setup.exe` (3,302,546 B)
+- SHA-256: `4e124c09a4f613cc03a6c5823a00c23f2d9c01161c7696d6b08cc79311723c59`
 - The built-in updater uses the GitHub release manifest and SHA-256. The installer is not Authenticode-signed. Download it only from this repository.
 - See [e2e/README.md](e2e/README.md) for the isolated reader regression suite. Save your work before installing: in-memory drafts are not a crash recovery service.
 

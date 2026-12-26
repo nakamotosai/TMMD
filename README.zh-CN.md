@@ -8,13 +8,15 @@
 
 # 透明MD（TMMD）
 
-![透明MD v2.1.0 hero — 面向 Windows 的纯中性黑亚克力本地优先 Markdown 阅读器](assets/readme/hero.svg)
+![透明MD v2.1.1 hero — 面向 Windows 的纯中性黑亚克力本地优先 Markdown 阅读器](assets/readme/hero.svg)
 
 TMMD 是一款 Windows 本地 Markdown 阅读器与编辑器。阅读时可以顺着大纲定位章节，开始修改时，宽窗会把源码与预览并排放好。喜欢单栏阅读，也可以切回经典工作区。
 
-👉 **[产品官网 (tmmd.ouuut.com/zh/)](https://tmmd.ouuut.com/zh/)** · **[下载 v2.1.0 安装包 (3.15 MiB)](https://github.com/nakamotosai/TMMD/releases/download/v2.1.0/TMMD_2.1.0_x64-setup.exe)** · **[查看发布说明](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0)**
+👉 **[产品官网 (tmmd.ouuut.com/zh/)](https://tmmd.ouuut.com/zh/)** · **[下载 v2.1.1 安装包 (3.15 MiB)](https://github.com/nakamotosai/TMMD/releases/download/v2.1.1/TMMD_2.1.1_x64-setup.exe)** · **[查看发布说明](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.1)**
 
-## 核心特性（v2.1.0）
+## 核心特性（v2.1.1）
+
+- **本地图片与相对链接解码修复（v2.1.1）**：正确解码百分号编码的本地路径（含空格、中文、`file://` 与 `?query#hash`），避免二次编码导致图片加载失败；同时修复原始 HTML `<img>`/`<video>`/`<audio>`/`<source>` 相对路径解析。
 
 - **给长文留出合适的版心**：排版工作区将正文宽度限制在 820 像素内，阅读时标出当前章节，宽窗编辑时可对照预览。窗口变窄后，侧栏会收成抽屉。在「设置 → 主题」里可切回经典工作区。
 - **另存副本，不动原件**：另存为只写入目标文件，取消后草稿仍在。关闭应用或安装更新前，逐个标签页检查未保存内容。
@@ -25,9 +27,9 @@ TMMD 是一款 Windows 本地 Markdown 阅读器与编辑器。阅读时可以�
 
 ## 实机截图
 
-<img src="assets/readme/screenshot-zh.png" alt="TMMD 2.1.0 排版工作区：左侧大纲、正文版心与悬浮工具栏" width="100%">
+<img src="assets/readme/screenshot-zh.png" alt="TMMD 2.1.1 排版工作区：左侧大纲、正文版心与悬浮工具栏" width="100%">
 
-*Windows 正式构建的实机界面，展示一篇示例航行手记。截图使用实色背景，可在设置中切换磨砂。*
+*Windows 正式构建的实机界面，展示一篇示例航行手记（本版仅修复路径解码，界面与 v2.1.0 一致）。截图使用实色背景，可在设置中切换磨砂。*
 
 ## 环境要求
 
@@ -88,8 +90,8 @@ npm run build     # 发布构建 → NSIS/MSI 安装包位于 src-tauri/target/r
 
 > 完整更新流水详见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)；三语官网主页见 [tmmd.ouuut.com/zh/](https://tmmd.ouuut.com/zh/)。
 
-- **Windows x64 · 当前版本** · [v2.1.0](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0) · 2026-12-14 · `TMMD_2.1.0_x64-setup.exe` (3,302,969 B)
-- SHA-256: `d6a317c583adc3c07a7094e7d5f3b3a5eb909370946aba8aafdc10dcdb6e5ab5`
+- **Windows x64 · 当前版本** · [v2.1.1](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.1) · 2026-12-27 · `TMMD_2.1.1_x64-setup.exe` (3,302,546 B)
+- SHA-256: `4e124c09a4f613cc03a6c5823a00c23f2d9c01161c7696d6b08cc79311723c59`
 - 内置更新器通过 GitHub 发布清单和 SHA-256 校验安装包。安装包未使用 Authenticode 签名，请只从本项目的公开发布页下载。
 - 隔离回归方法见 [e2e/README.md](e2e/README.md)。升级前请先保存文稿，内存中的草稿不能替代崩溃恢复。
 

@@ -5,7 +5,7 @@ const mock=window.mock={calls:[],listeners,files:{"A.md":"# A\n\nalpha\n\nA 一�
 const fallbacks={
  get_md_default:{isTmmd:true},load_roots:[{id:"r1",name:"书库A",path:"D:\\Docs"}],
  system_effects_state:{transparency_enabled:true,high_contrast:false},
- update_check:null,update_prompt_gate:'ok',desktop_info:{version:"2.1.0"},pending_open:null,pick_save:null,allow_close:true,delete_file:true,
+ update_check:null,update_prompt_gate:'ok',desktop_info:{version:"2.1.1"},pending_open:null,pick_save:null,allow_close:true,delete_file:true,
  update_download:'offline-simulation-only',update_install:true
 };
 const event={listen:async(n,fn)=>{listeners[n]=fn;return ()=>delete listeners[n]}};
@@ -25,6 +25,6 @@ const invoke=async(n,p={})=>{
  if(n==='export_file')return p.path;
  return fallbacks[n]??null;
 };
-window.__TAURI__={core:{invoke},event,app:{getVersion:async()=>'2.1.0'},webview:{getCurrentWebview:()=>({onDragDropEvent:f=>{mock.drop=f;return Promise.resolve()}})}};
+window.__TAURI__={core:{invoke},event,app:{getVersion:async()=>'2.1.1'},webview:{getCurrentWebview:()=>({onDragDropEvent:f=>{mock.drop=f;return Promise.resolve()}})}};
 window.addEventListener('error',e=>mock.silenced.push(e.message));window.addEventListener('unhandledrejection',e=>mock.silenced.push(String(e.reason)));
 })();

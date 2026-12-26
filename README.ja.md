@@ -8,13 +8,15 @@
 
 # TMMD
 
-![TMMD v2.1.0 hero — 色被りのない純黒アクリル Windows 向け Markdown リーダー](assets/readme/hero.svg)
+![TMMD v2.1.1 hero — 色被りのない純黒アクリル Windows 向け Markdown リーダー](assets/readme/hero.svg)
 
 TMMD は Windows でローカルファイルを読み書きできる Markdown リーダー兼エディターです。目次から読みたい箇所に移動し、広いウィンドウでは本文とプレビューを並べて編集できます。従来の一段組にも切り替えられます。
 
-👉 **[公式サイト (tmmd.ouuut.com/ja/)](https://tmmd.ouuut.com/ja/)** · **[v2.1.0 インストーラー (3.15 MiB)](https://github.com/nakamotosai/TMMD/releases/download/v2.1.0/TMMD_2.1.0_x64-setup.exe)** · **[リリースノート](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0)**
+👉 **[公式サイト (tmmd.ouuut.com/ja/)](https://tmmd.ouuut.com/ja/)** · **[v2.1.1 インストーラー (3.15 MiB)](https://github.com/nakamotosai/TMMD/releases/download/v2.1.1/TMMD_2.1.1_x64-setup.exe)** · **[リリースノート](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.1)**
 
-## 主な機能（v2.1.0）
+## 主な機能（v2.1.1）
+
+- **ローカル画像・相対リンクの修正（v2.1.1）**：スペースや日本語、`file://`、`?query#hash` を含むパーセントエンコード済みパスを二重エンコードせず正しく解決します。生 HTML の `<img>`/`<video>`/`<audio>`/`<source>` 相対パスにも対応しました。
 
 - **長い文章を読みやすく**：誌面モードでは本文幅を最大 820 px に抑え、現在の見出しを目次に示します。広い画面では編集時にプレビューを並べ、狭い画面ではサイドバーを引き出し式にします。設定のテーマからクラシック表示にも戻せます。
 - **元のファイルを変えずに別名で保存**：書き込むのは保存先だけです。取り消しても下書きは残ります。アプリを終了・更新する前には、すべてのタブの未保存箇所を確認します。
@@ -25,9 +27,9 @@ TMMD は Windows でローカルファイルを読み書きできる Markdown �
 
 ## スクリーンショット
 
-<img src="assets/readme/screenshot-ja.png" alt="TMMD 2.1.0 誌面モード：目次と本文、フローティングツールバー" width="100%">
+<img src="assets/readme/screenshot-ja.png" alt="TMMD 2.1.1 誌面モード：目次と本文、フローティングツールバー" width="100%">
 
-*Windows リリースビルドで航海日誌のサンプルを表示した画面です。背景は単色で、設定からすりガラスに変更できます。*
+*Windows リリースビルドで航海日誌のサンプルを表示した画面です（UI は v2.1.0 と同一）。背景は単色で、設定からすりガラスに変更できます。*
 
 ## 必要環境
 
@@ -88,8 +90,8 @@ npm run build     # リリースビルド → NSIS/MSI インストーラが src
 
 > 全更新履歴は [`docs/CHANGELOG.md`](docs/CHANGELOG.md)、公式サイトは [tmmd.ouuut.com/ja/](https://tmmd.ouuut.com/ja/) を参照してください。
 
-- **Windows x64 · 現行版** · [v2.1.0](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.0) · 2026-12-14 · `TMMD_2.1.0_x64-setup.exe` (3,302,969 B)
-- SHA-256: `d6a317c583adc3c07a7094e7d5f3b3a5eb909370946aba8aafdc10dcdb6e5ab5`
+- **Windows x64 · 現行版** · [v2.1.1](https://github.com/nakamotosai/TMMD/releases/tag/v2.1.1) · 2026-12-27 · `TMMD_2.1.1_x64-setup.exe` (3,302,546 B)
+- SHA-256: `4e124c09a4f613cc03a6c5823a00c23f2d9c01161c7696d6b08cc79311723c59`
 - アプリ内更新では GitHub 上のリリース情報と SHA-256 を検証します。インストーラーに Authenticode 署名はありません。必ずこのリポジトリから入手してください。
 - 隔離したテストの手順は [e2e/README.md](e2e/README.md) を参照してください。メモリ上の下書きはクラッシュからの復旧を保証しません。更新前には文書を保存してください。
 

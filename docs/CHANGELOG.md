@@ -1,5 +1,25 @@
 # Changelog · TMMD
 
+## v2.1.1 · 2026-12-27 · 修复本地图片与相对链接编码问题
+
+打开含空格或中文百分号编码路径（如 `20%20素材库/...`）的 Markdown 时，本地图片与相对文档不再因二次编码而加载失败；正文中直接写的 HTML `<img>`/`<video>`/`<audio>`/`<source>` 相对路径也能正确解析。
+
+### 这次有什么变化
+
+- **本地路径解码**：新增 `decodeHrefPath()`，在调用 `convertFileSrc` 和打开相对文档前先剥离 `?query`/`#hash` 并做一次安全百分号解码（含 `file://` 与字面 `%` 保护，不把 `+` 误改为空格）；文件系统路径归一化保持原样，避免重命名等操作误改字面含 `%20` 的真实文件名。
+- **HTML 媒体路径解析**：将 `sanitize()`、`wrapTables()`、`highlightCode()`、`fixMediaSrc()` 一并移入 `CURRENT_ABS` 有效区间后再在 `finally` 清空，修复原始 HTML `<img>`/`<video>`/`<audio>`/`<source>` 相对路径无法定位基准目录的问题。
+- **回归验证**：`e2e/reader-contract.js` 新增 `media-href-decode`（覆盖空格+中文编码、query/hash 剥离、尖括号裸空格、字面 `%`、原始 HTML `<img>`、`file://` 与外链直通），离线合同测试 36/36 全绿，Rust 离线单测 17/17 全绿，三语检查 G1–G5 全绿。本版无界面视觉改动，截图沿用 `v2.1.0`。
+
+### 安装与校验
+
+1. 先保存正在编辑的文稿并退出旧版本。无需删除配置即可原位升级。
+2. 下载 **[Windows x64 安装包](https://github.com/nakamotosai/TMMD/releases/download/v2.1.1/TMMD_2.1.1_x64-setup.exe)**（3,302,546 字节），或用应用内更新。
+3. SHA-256：`4e124c09a4f613cc03a6c5823a00c23f2d9c01161c7696d6b08cc79311723c59`。安装包沿用 GitHub 官方发布清单与 SHA-256 校验方式，未使用 Authenticode 签名。
+
+**English:** Fixes double-encoding of percent-encoded local image and relative document links (spaces, CJK, `file://`, query/hash) and keeps `CURRENT_ABS` alive while resolving raw HTML media tags. No visual changes from v2.1.0.
+
+**日本語:** パーセントエンコードされたローカル画像・相対リンク（スペースや日本語、`file://`、クエリ・ハッシュ）の二重エンコードを修正し、生 HTML のメディアタグ解決中も `CURRENT_ABS` を保持するよう修正しました。見た目上の変更はありません。
+
 ## v2.1.0 · 2026-12-14 · 排版工作区、文件冲突对照与长文导出
 
 以前为了留下另一个版本，最怕「另存为」时原件也被改掉。现在，取消选择后草稿还在；选定新文件只写副本。遇到外部修改时，可以先看第一处差异，再决定如何处理。
