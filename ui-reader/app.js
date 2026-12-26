@@ -168,11 +168,25 @@ function isRemoteMedia(href) {
   return /^(https?:|data:|blob:|asset:)/i.test(href);
 }
 
-// 规整本地路径为 Windows 绝对路径（保留盘符/UNC，折叠 ./.. 段）
+// URL href 路径解码：先剥离 ?query / #hash（保留 %23 / %3F），再做 UTF-8 百分号解码；
+// 遇裸 '%'（如 100%/a.png）不抛错，按合法百分号片段逐段解码，且不把 '+' 转空格。
+function decodeHrefPath(href) {
+  const noQuery = String(href).trim().replace(/[?#][\s\S]*$/, '');
+  try {
+    return decodeURIComponent(noQuery);
+  } catch {
+    return noQuery.replace(/(?:%[0-9a-fA-F]{2})+/g, (m) => {
+      try { return decodeURIComponent(m); } catch { return m; }
+    });
+  }
+}
+
+// 规整本地路径为 Windows 绝对路径（保留盘符/UNC，剥 \\?\ 前缀，折叠 ./.. 段）
 function normLocalMediaPath(p) {
   let s = String(p).trim().replace(/^file:\/\//i, '');
+  if (/^\\\\\?\\UNC\\/i.test(s)) s = '\\\\' + s.slice(8);
+  else if (/^\\\\\?\\/i.test(s)) s = s.slice(4);
   const isUnc = /^\\\\/.test(s);
-  const wasAbs = /^[a-zA-Z]:[\\/]/.test(s) || s.startsWith('/');
   const out = [];
   for (const seg of s.split(/[\\/]+/)) {
     if (!seg || seg === '.') continue;
@@ -182,18 +196,21 @@ function normLocalMediaPath(p) {
   return (isUnc ? '\\\\' : '') + out.join('\\');
 }
 
-// href → 可加载 src：远程/已转原样；本地相对基于当前 md 目录解析成绝对再转 asset
+// href → 可加载 src：远程/已转原样；本地先解码百分号再基于当前 md 目录解析成绝对路径转 asset
+// （否则 CommonMark 的 %20 会被 convertFileSrc 二次编码成 %2520，Tauri 只解一次直接找不到文件）
 function mediaSrc(href) {
   if (!href || isRemoteMedia(href)) return href;
   const tauri = window.__TAURI__ && window.__TAURI__.core;
   if (!tauri || !tauri.convertFileSrc) return href; // 非 Tauri 环境降级原样
+  let raw = decodeHrefPath(href);
+  if (/^file:\/\//i.test(raw)) raw = raw.replace(/^file:\/\//i, '');
   let abs;
-  if (/^[a-zA-Z]:[\\/]/.test(href) || /^\\\\/.test(href) || href.startsWith('/')) {
-    abs = normLocalMediaPath(href);
+  if (/^[a-zA-Z]:[\\/]/.test(raw) || /^\\\\/.test(raw) || raw.startsWith('/')) {
+    abs = normLocalMediaPath(raw);
   } else if (CURRENT_ABS) {
     const m = CURRENT_ABS.match(/[\\/][^\\/]*$/);
     if (!m) return href; // 无目录上下文（如拖拽纯文件名）
-    abs = normLocalMediaPath(CURRENT_ABS.slice(0, m.index) + '\\' + href);
+    abs = normLocalMediaPath(CURRENT_ABS.slice(0, m.index) + '\\' + raw);
   } else {
     return href;
   }
@@ -423,7 +440,7 @@ function jumpToAnchor(id) {
 function openRelativeDoc(href) {
   const cur = S.cur && S.cur.abs;
   if (!cur) return false;
-  const clean = String(href).split('#')[0].split('?')[0];
+  const clean = decodeHrefPath(href);
   if (!clean) return false;
   const dir = cur.replace(/[\\/][^\\/]*$/, '');
   const abs = normLocalMediaPath(dir + '\\' + clean);
@@ -477,12 +494,15 @@ function createArticle(md, absParam) {
   const src0 = String(md == null ? '' : md).replace(/^\uFEFF+/, '');
   const src1 = preprocessFootnotes(src0.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''));
   const math = preprocessMath(src1);
-  try { body.innerHTML = marked.parse(math.src); }
-  finally { CURRENT_ABS = null; }
-  sanitize(body);
-  wrapTables(body);
-  highlightCode(body);
-  fixMediaSrc(body);
+  try {
+    body.innerHTML = marked.parse(math.src);
+    sanitize(body);
+    wrapTables(body);
+    highlightCode(body);
+    fixMediaSrc(body);
+  } finally {
+    CURRENT_ABS = null;
+  }
   enhanceCodeBlocks(body);   // v1.7:代码块复制按钮 + 行号(必须在 highlightCode 之后)
   wireImgFallback(body);
   const toc = buildToc(body);

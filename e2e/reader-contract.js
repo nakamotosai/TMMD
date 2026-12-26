@@ -316,6 +316,37 @@ window.readerScenario = async (name) => {
         check($id('editMode').getBoundingClientRect().bottom < ed.getBoundingClientRect().top, 'mode switch does not cover text');
       }
       break;
+    case 'media-href-decode': {
+      const prevConvert = window.__TAURI__.core.convertFileSrc;
+      window.__TAURI__.core.convertFileSrc = p => 'http://asset.localhost/' + encodeURIComponent(p);
+      try {
+        const md = [
+          '![图片 1](20%20素材库/peng_微信聊天图片_20261226/01_215930_我.png)',
+          '![encoded-cn](%E7%B4%A0%E6%9D%90/a%20b.png?v=1#top)',
+          '![raw-space](<20 素材库/a b.png>)',
+          '![pct](20%20素材库/100%/a.png)',
+          '<img alt="html-img" src="20%20素材库/html%20img.png">',
+          '![file-uri](file:///C:/Users/sai/Desktop/20%20素材库/a.png)',
+          '![remote](https://example.com/a%20b.png)',
+        ].join('\n\n');
+        const { body } = createArticle(md, '\\\\?\\D:\\Docs\\note.md');
+        const srcs = new Map([...body.querySelectorAll('img')].map(im => [im.getAttribute('alt'), im.getAttribute('src')]));
+        const dec = key => decodeURIComponent(String(srcs.get(key) || '').replace(/^http:\/\/asset\.localhost\//, ''));
+        check(!String(srcs.get('图片 1')).includes('%2520'), 'no double-encoded %20');
+        check(dec('图片 1') === 'D:\\Docs\\20 素材库\\peng_微信聊天图片_20261226\\01_215930_我.png', 'encoded space + CJK');
+        check(dec('encoded-cn') === 'D:\\Docs\\素材\\a b.png', 'encoded UTF-8 + query/hash strip');
+        check(dec('raw-space') === 'D:\\Docs\\20 素材库\\a b.png', 'angle-bracket raw space');
+        check(dec('pct') === 'D:\\Docs\\20 素材库\\100%\\a.png', 'literal percent tolerated');
+        check(dec('html-img') === 'D:\\Docs\\20 素材库\\html img.png', 'raw html img decoded');
+        check(dec('file-uri') === 'C:\\Users\\sai\\Desktop\\20 素材库\\a.png', 'file:// URI decoded');
+        check(srcs.get('remote') === 'https://example.com/a%20b.png', 'remote URL untouched');
+        check(normLocalMediaPath('D:\\Docs\\100%20literal.md') === 'D:\\Docs\\100%20literal.md', 'fs norm preserves literal %20');
+      } finally {
+        if (prevConvert === undefined) delete window.__TAURI__.core.convertFileSrc;
+        else window.__TAURI__.core.convertFileSrc = prevConvert;
+      }
+      break;
+    }
     default: throw Error('Unknown case');
     }
     check(!mock.silenced.length,'no uncaught JS error');
